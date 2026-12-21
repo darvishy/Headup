@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import com.example.data.WeatherCondition
 import com.example.data.WeatherState
 import com.example.data.WeatherStatus
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +20,11 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 enum class PersianVoiceStatus(val labelFa: String) {
     CHECKING("در حال بررسی..."),
@@ -42,6 +45,9 @@ class CabinAnnouncementManager(private val context: Context) {
 
     @Volatile
     private var isInitialized = false
+
+    @Volatile
+    private var lastClosingTip: String? = null
 
     suspend fun announceWelcome(
         weather: WeatherState,
@@ -227,56 +233,199 @@ class CabinAnnouncementManager(private val context: Context) {
             "ساعت ${persianNumberToWords(hour)} و ${persianNumberToWords(minute)} دقیقه"
         }
 
-        val weatherText = if (weather.status == WeatherStatus.READY && weather.temperatureC != null) {
-            val roundedTemp = weather.temperatureC.roundToInt()
+        val hasWeather = weather.status == WeatherStatus.READY && weather.temperatureC != null
+        val weatherPart = if (hasWeather) {
+            val roundedTemp = weather.temperatureC!!.roundToInt()
             val tempSpoken = if (roundedTemp < 0) {
                 "منفی ${persianNumberToWords(-roundedTemp)}"
             } else {
                 persianNumberToWords(roundedTemp)
             }
-            "وضعیت جوی ${weather.condition.spokenFor(weather.isDay)} و دمای هوا $tempSpoken درجه سانتی‌گراد می‌باشد."
+            "و هوا ${weather.condition.spokenFor(weather.isDay)} و دما $tempSpoken درجه"
         } else {
             ""
         }
 
+        val closingTip = pickClosingTip(weather = weather, hour = hour)
+
         return buildString {
-            append("مسافرین محترم خودرو پژو چهارصد و پنج. ")
-            append("هم‌اکنون ")
+            append("سلام، ")
             append(timeText)
-            append(" است. ")
-            if (weatherText.isNotEmpty()) {
-                append(weatherText)
+            if (weatherPart.isNotEmpty()) {
                 append(' ')
+                append(weatherPart)
             }
-            append("سفر خوبی داشته باشید.")
+            append(". ")
+            append(closingTip)
         }
+    }
+
+    private fun pickClosingTip(weather: WeatherState, hour: Int): String {
+        val hasWeather = weather.status == WeatherStatus.READY && weather.temperatureC != null
+        val tempC = weather.temperatureC?.roundToInt()
+        val timeTips = when (hour) {
+            in 5..10 -> listOf(
+                "صبح پرانرژی و روز خوبی پیش رو داشته باشید، کمربند ایمنی یادتان نرود.",
+                "شروع روزتان مبارک، با آرامش و تمرکز برانید و سفر خوبی داشته باشید.",
+                "صبح بخیر، در ترافیک صبحگاهی فاصله ایمن را حفظ کنید و روز موفقی بسازید."
+            )
+            in 11..16 -> listOf(
+                "ظهر و بعدازظهر خوبی داشته باشید، نوشیدن آب برای حفظ تمرکز فراموش نشود.",
+                "سفر خوش و آرامی برای شما آرزومندیم، با حوصله و ایمن رانندگی کنید.",
+                "در مسیرتان هوشیار باشید و کمربند ایمنی را پیش از حرکت ببندید."
+            )
+            in 17..20 -> listOf(
+                "عصر خوبی داشته باشید، با کم شدن نور هوا چراغ‌های کوچک خودرو را روشن کنید.",
+                "غروب آرامی پیش روی شماست، به عابران پیاده و ترافیک عصرگاهی بیشتر دقت کنید.",
+                "سفر عصرگاهی خوبی برایتان آرزو می‌کنیم، با آرامش به مقصد برسید."
+            )
+            else -> listOf(
+                "شب بخیر و سفر ایمنی داشته باشید، نور چراغ‌ها را مناسب جاده تنظیم کنید.",
+                "در رانندگی شبانه مراقب خستگی باشید و در صورت نیاز کمی استراحت کنید.",
+                "جاده شبانه خلوت و آرام است، با سرعت مطمئنه و تمرکز کامل حرکت کنید."
+            )
+        }
+
+        val weatherTips = if (!hasWeather) {
+            emptyList()
+        } else {
+            val baseTips = when (weather.condition) {
+                WeatherCondition.RAIN, WeatherCondition.DRIZZLE -> listOf(
+                    "به دلیل بارندگی و لغزندگی جاده، سرعت را کم کرده و فاصله ایمن را بیشتر کنید.",
+                    "لطفاً از سلامت برف‌پاک‌کن‌ها مطمئن شوید و در مسیرهای خیس با احتیاط ترمز بگیرید.",
+                    "هوای بارانی است، چراغ‌های خودرو را روشن نگه دارید تا دید بهتری داشته باشید."
+                )
+                WeatherCondition.FOG -> listOf(
+                    "در هوای مه‌آلود چراغ‌های مه‌شکن و نور پایین را روشن کرده و از تغییر خط ناگهانی بپرهیزید.",
+                    "دید جاده محدود است، با سرعت مطمئنه حرکت کنید و فاصله ایمن را حفظ نمایید."
+                )
+                WeatherCondition.SNOW -> listOf(
+                    "به دلیل بارش برف و احتمال یخ‌زدگی، بسیار نرم شتاب بگیرید و به آرامی ترمز کنید.",
+                    "هوای برفی و سرد است، مراقب نقاط یخ‌زده سطح جاده باشید و ایمن برانید."
+                )
+                WeatherCondition.THUNDERSTORM -> listOf(
+                    "شرایط رعد و برق برقرار است، سرعت را کاهش دهید و از مسیرهای آب‌گرفته دوری کنید.",
+                    "با توجه به ناپایداری هوا، با تمرکز کامل رانندگی کنید و چراغ‌ها را روشن نگه دارید."
+                )
+                WeatherCondition.CLEAR -> if (weather.isDay) {
+                    listOf(
+                        "هوای صاف و درخشانی است، برای رانندگی راحت‌تر از عینک آفتابی استفاده کنید.",
+                        "آسمان کاملاً صاف است، از این هوای خوب لذت ببرید و سفر ایمنی داشته باشید."
+                    )
+                } else {
+                    listOf(
+                        "آسمان شب صاف و آرام است، سفر لذت‌بخش و بی‌خطری برایتان آرزومندیم.",
+                        "در این شب صاف و آرام، با سرعت مطمئنه برانید و مراقب مسیر باشید."
+                    )
+                }
+                WeatherCondition.PARTLY_CLOUDY, WeatherCondition.CLOUDY -> listOf(
+                    "هوای ابری و مطبوعی برای رانندگی برقرار است، سفر خوبی داشته باشید.",
+                    "نور ملایم هوا شرایط دلپذیری ساخته، با آرامش و ایمن به مسیر ادامه دهید."
+                )
+            }
+
+            val tempTips = when {
+                tempC != null && tempC >= 33 -> listOf(
+                    "هوا بسیار گرم است، تهویه خودرو را تنظیم کنید و نوشیدن آب را فراموش نکنید."
+                )
+                tempC != null && tempC <= 3 -> listOf(
+                    "دمای هوا نزدیک صفر است، مراقب لغزندگی و یخ‌زدگی صبحگاهی و شبانه جاده باشید."
+                )
+                else -> emptyList()
+            }
+
+            baseTips + tempTips
+        }
+
+        val isSevereWeather = hasWeather && weather.condition in setOf(
+            WeatherCondition.RAIN,
+            WeatherCondition.DRIZZLE,
+            WeatherCondition.FOG,
+            WeatherCondition.SNOW,
+            WeatherCondition.THUNDERSTORM
+        )
+
+        // Prioritize safety tips in adverse weather; otherwise blend weather & time-of-day naturally
+        val pool = when {
+            isSevereWeather -> weatherTips
+            weatherTips.isNotEmpty() -> weatherTips + timeTips
+            else -> timeTips
+        }
+
+        val candidates = if (pool.size > 1 && lastClosingTip != null) {
+            pool.filterNot { it == lastClosingTip }
+        } else {
+            pool
+        }
+        val selected = candidates[Random.nextInt(candidates.size)]
+        lastClosingTip = selected
+        return selected
     }
 
     private fun playCabinChime() {
         runCatching {
-            val sampleRate = 24000
-            val tone1Samples = (sampleRate * 0.34f).toInt() // G5
-            val gapSamples = (sampleRate * 0.05f).toInt()
-            val tone2Samples = (sampleRate * 0.56f).toInt() // E5
-            val totalSamples = tone1Samples + gapSamples + tone2Samples
-            val buffer = ShortArray(totalSamples)
+            val sampleRate = 44100
+            val totalDurationSec = 2.45
+            val totalSamples = (sampleRate * totalDurationSec).toInt()
+            val dry = DoubleArray(totalSamples)
 
-            fun writeTone(startIdx: Int, count: Int, freqHz: Double, amp: Double) {
-                for (i in 0 until count) {
+            // Classic ascending 3-tone airport terminal PA chime (A4 -> C#5 -> E5)
+            // Overlapping tubular-bell tones ring into a warm chord tail
+            fun addBellNote(startSec: Double, durationSec: Double, freqHz: Double, amp: Double) {
+                val startIdx = (startSec * sampleRate).toInt()
+                val noteSamples = (durationSec * sampleRate).toInt()
+                for (i in 0 until noteSamples) {
+                    val dst = startIdx + i
+                    if (dst >= totalSamples) break
                     val t = i.toDouble() / sampleRate
-                    val attack = (i.toDouble() / (sampleRate * 0.012)).coerceAtMost(1.0)
-                    val decay = exp(-t * 5.2)
-                    val wave = sin(2.0 * PI * freqHz * t) * 0.80 +
-                        sin(2.0 * PI * freqHz * 2.0 * t) * 0.14 +
-                        sin(2.0 * PI * freqHz * 3.0 * t) * 0.06
-                    val sample = (wave * attack * decay * amp * Short.MAX_VALUE).toInt()
-                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    buffer[startIdx + i] = sample.toShort()
+                    val attack = (t / 0.008).coerceAtMost(1.0)
+                    val tailFade = ((noteSamples - i).toDouble() / (sampleRate * 0.08)).coerceIn(0.0, 1.0)
+
+                    val env1 = exp(-t * 2.75)
+                    val env2 = exp(-t * 4.70)
+                    val env3 = exp(-t * 6.40)
+                    val env4 = exp(-t * 9.00)
+
+                    val wave = sin(2.0 * PI * freqHz * t) * 0.68 * env1 +
+                        sin(2.0 * PI * freqHz * 2.0 * t) * 0.20 * env2 +
+                        sin(2.0 * PI * freqHz * 3.0 * t) * 0.08 * env3 +
+                        sin(2.0 * PI * freqHz * 4.0 * t) * 0.04 * env4
+
+                    dry[dst] += wave * attack * tailFade * amp
                 }
             }
 
-            writeTone(0, tone1Samples, 783.99, 0.34)
-            writeTone(tone1Samples + gapSamples, tone2Samples, 659.25, 0.36)
+            addBellNote(startSec = 0.00, durationSec = 1.65, freqHz = 440.00, amp = 0.34) // A4
+            addBellNote(startSec = 0.34, durationSec = 1.50, freqHz = 554.37, amp = 0.35) // C#5
+            addBellNote(startSec = 0.68, durationSec = 1.65, freqHz = 659.25, amp = 0.38) // E5
+
+            // Subtle airport terminal hall reflections (multi-tap echo)
+            val wet = DoubleArray(totalSamples)
+            val tapDelaysMs = intArrayOf(115, 215, 340, 480)
+            val tapGains = doubleArrayOf(0.24, 0.16, 0.10, 0.06)
+            for (i in 0 until totalSamples) {
+                var sum = dry[i]
+                for (k in tapDelaysMs.indices) {
+                    val delaySamples = (sampleRate * tapDelaysMs[k]) / 1000
+                    val src = i - delaySamples
+                    if (src >= 0) {
+                        sum += dry[src] * tapGains[k]
+                    }
+                }
+                wet[i] = sum
+            }
+
+            // Normalize softly so it sounds full and spacious without clipping car amps
+            var peak = 0.0
+            for (sample in wet) {
+                val a = abs(sample)
+                if (a > peak) peak = a
+            }
+            val norm = if (peak > 0.0001) (0.78 / peak).coerceAtMost(1.35) else 1.0
+            val buffer = ShortArray(totalSamples) { i ->
+                val v = (wet[i] * norm).coerceIn(-1.0, 1.0)
+                (v * Short.MAX_VALUE).toInt().toShort()
+            }
 
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -298,7 +447,7 @@ class CabinAnnouncementManager(private val context: Context) {
 
             track.write(buffer, 0, buffer.size)
             track.play()
-            Thread.sleep(((totalSamples.toDouble() / sampleRate) * 1000.0).toLong() + 40L)
+            Thread.sleep((totalDurationSec * 1000.0).toLong() + 40L)
             track.stop()
             track.release()
         }
