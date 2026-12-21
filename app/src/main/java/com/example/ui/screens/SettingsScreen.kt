@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,15 +29,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
@@ -43,7 +50,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -60,11 +69,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.data.AccentPalette
 import com.example.data.HeadlightMode
 import com.example.data.LauncherSettingsEntity
@@ -72,16 +85,20 @@ import com.example.data.OrientationMode
 import com.example.data.ThemeMode
 import com.example.data.VehicleLightingState
 import com.example.data.WallpaperOption
+import com.example.system.CabinAnnouncementManager
+import com.example.system.PersianVoiceStatus
 import com.example.ui.theme.AmberPrimaryDark
 import com.example.ui.theme.CyanPrimaryDark
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.VioletPrimaryDark
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: LauncherSettingsEntity,
     vehicleLighting: VehicleLightingState,
+    persianVoiceStatus: PersianVoiceStatus,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onSetDefaultHome: () -> Unit,
@@ -96,6 +113,11 @@ fun SettingsScreen(
     onTogglePerformanceMode: (Boolean) -> Unit,
     onToggleWelcomeVoice: (Boolean) -> Unit,
     onReplayWelcomeVoice: () -> Unit,
+    onRefreshPersianVoiceStatus: () -> Unit,
+    onInstallPersianVoice: () -> Unit,
+    onOpenGoogleTtsStore: () -> Unit,
+    onOpenTtsSettings: () -> Unit,
+    onCopyTtsLink: () -> Unit,
     onToggle24HourClock: (Boolean) -> Unit,
     onToggleShowSeconds: (Boolean) -> Unit,
     onChangeDrawerColumns: (Int) -> Unit,
@@ -217,28 +239,159 @@ fun SettingsScreen(
             }
         }
 
-        // Airplane Cabin Welcome Announcement
+        // Airplane Cabin Welcome Announcement & Persian TTS Download
         item {
             SettingsCard(glassAlpha = glassAlpha) {
-                SectionTitle(Icons.Rounded.RecordVoiceOver, "خوشامدگویی صوتی خودرو")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SectionTitle(Icons.Rounded.RecordVoiceOver, "خوشامدگویی صوتی خودرو")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val badgeColor = when (persianVoiceStatus) {
+                            PersianVoiceStatus.READY -> EmeraldPrimaryDark
+                            PersianVoiceStatus.MISSING_DATA -> AmberPrimaryDark
+                            PersianVoiceStatus.ENGINE_UNAVAILABLE -> MaterialTheme.colorScheme.error
+                            PersianVoiceStatus.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = badgeColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = persianVoiceStatus.labelFa,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeColor,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onRefreshPersianVoiceStatus,
+                            modifier = Modifier.testTag("refresh_tts_status_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "بررسی مجدد وضعیت بسته گفتار فارسی",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 ToggleSettingRow(
                     title = "پخش پیام مهماندار در شروع لانچر",
-                    subtitle = "موتور صوتی فارسی داخلی و کاملاً آفلاین (صدای زن خدیجه - Matcha) بدون نیاز به نصب بسته زبان",
+                    subtitle = "اعلام ساعت و وضعیت آب و هوا با صدای زن فارسی هنگام اجرای لانچر",
                     checked = settings.welcomeVoiceEnabled,
                     onCheckedChange = onToggleWelcomeVoice,
                     testTag = "welcome_voice_switch"
                 )
                 Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = onReplayWelcomeVoice,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.testTag("replay_welcome_voice_button")
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("پخش آزمایشی پیام خوشامدگویی")
+                    Button(
+                        onClick = onReplayWelcomeVoice,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("replay_welcome_voice_button")
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("پخش آزمایشی پیام")
+                    }
+                    Button(
+                        onClick = onInstallPersianVoice,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        modifier = Modifier.testTag("install_persian_tts_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("دانلود بسته گفتار فارسی")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenGoogleTtsStore,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("open_google_tts_store_button")
+                    ) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("گوگل پلی (گفتار گوگل)")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenTtsSettings,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("open_tts_settings_button")
+                    ) {
+                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تنظیمات گفتار اندروید")
+                    }
                 }
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenGoogleTtsStore)
+                        .testTag("tts_download_link_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "لینک دانلود موتور گفتار گوگل (برای نصب صدای فارسی):",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = CabinAnnouncementManager.GOOGLE_TTS_PLAY_WEB_URL,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onCopyTtsLink,
+                            modifier = Modifier.testTag("copy_tts_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "کپی لینک دانلود بسته گفتار فارسی",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "راهنما: پس از نصب «Speech Recognition & Synthesis» گوگل، وارد «تنظیمات گفتار اندروید» شوید و از بخش Install voice data زبان فارسی (Persian) را دانلود کنید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

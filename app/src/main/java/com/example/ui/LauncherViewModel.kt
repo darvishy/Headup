@@ -126,6 +126,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _weatherState = MutableStateFlow(WeatherState())
     val weatherState: StateFlow<WeatherState> = _weatherState.asStateFlow()
 
+    private val _persianVoiceStatus = MutableStateFlow(com.example.system.PersianVoiceStatus.CHECKING)
+    val persianVoiceStatus: StateFlow<com.example.system.PersianVoiceStatus> = _persianVoiceStatus.asStateFlow()
+
     private val hasPlayedWelcome = AtomicBoolean(false)
     private var lastWeatherCoords: Pair<Double, Double>? = null
 
@@ -235,6 +238,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         startTelemetryLoop()
         startWeatherLoop()
         observeCustomWallpaper()
+        refreshPersianVoiceStatus()
         triggerFirstStartWelcomeAnnouncement()
     }
 
@@ -311,6 +315,45 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setWelcomeVoiceEnabled(enabled: Boolean) = updateSettings { it.copy(welcomeVoiceEnabled = enabled) }
+
+    fun refreshPersianVoiceStatus() {
+        viewModelScope.launch {
+            _persianVoiceStatus.value = cabinAnnouncer.checkPersianVoiceStatus()
+        }
+    }
+
+    fun installPersianVoicePack() {
+        val opened = cabinAnnouncer.openInstallPersianVoiceData()
+        if (!opened) {
+            _snackbarEvents.tryEmit(
+                SnackbarEvent.Message("امکان باز کردن صفحه دانلود بسته گفتار فارسی نبود")
+            )
+        }
+    }
+
+    fun openGoogleTtsStore() {
+        val opened = cabinAnnouncer.openGoogleTtsStore()
+        if (!opened) {
+            _snackbarEvents.tryEmit(
+                SnackbarEvent.Message("مرورگر یا گوگل پلی روی دستگاه پیدا نشد")
+            )
+        }
+    }
+
+    fun openTtsSettings() {
+        val opened = cabinAnnouncer.openTtsSettings()
+        if (!opened) {
+            _snackbarEvents.tryEmit(
+                SnackbarEvent.Message("امکان باز کردن تنظیمات گفتار اندروید نبود")
+            )
+        }
+    }
+
+    fun notifyTtsLinkCopied() {
+        _snackbarEvents.tryEmit(
+            SnackbarEvent.Message("لینک دانلود بسته گفتار فارسی کپی شد")
+        )
+    }
 
     override fun onCleared() {
         super.onCleared()

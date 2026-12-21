@@ -69,6 +69,11 @@ class MainActivity : ComponentActivity() {
         viewModel.widgetHostManager.startListening()
     }
 
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshPersianVoiceStatus()
+    }
+
     override fun onStop() {
         super.onStop()
         viewModel.widgetHostManager.stopListening()
@@ -490,32 +495,49 @@ private fun LauncherTabHost(
                 onToggleFavorite = viewModel::toggleFavoriteApp,
                 onOpenAppInfo = { viewModel.appScanner.openAppInfo(it) }
             )
-            LauncherTab.SETTINGS -> SettingsScreen(
-                settings = settings,
-                vehicleLighting = vehicleLighting,
-                bottomContentPadding = bottomContentPadding,
-                onBack = { viewModel.selectTab(LauncherTab.DASHBOARD) },
-                onSetDefaultHome = { viewModel.appScanner.openDefaultHomeSettings() },
-                onOpenWidgetGallery = { viewModel.setWidgetGalleryVisible(true) },
-                onEnterEditMode = {
-                    viewModel.selectTab(LauncherTab.DASHBOARD)
-                    viewModel.setEditMode(true)
-                },
-                onSelectOrientationMode = viewModel::setOrientationMode,
-                onSelectHeadlightMode = viewModel::setHeadlightMode,
-                onSelectThemeMode = viewModel::setThemeMode,
-                onSelectAccent = viewModel::setAccentPalette,
-                onSelectWallpaper = viewModel::setWallpaper,
-                onPickCustomWallpaper = onPickCustomWallpaper,
-                onTogglePerformanceMode = viewModel::setPerformanceMode,
-                onToggleWelcomeVoice = viewModel::setWelcomeVoiceEnabled,
-                onReplayWelcomeVoice = viewModel::replayWelcomeAnnouncement,
-                onToggle24HourClock = viewModel::setUse24HourClock,
-                onToggleShowSeconds = viewModel::setShowSeconds,
-                onChangeDrawerColumns = viewModel::setDrawerColumns,
-                onChangeGlassOpacity = viewModel::setGlassOpacity,
-                onResetDashboard = viewModel::resetDashboard
-            )
+            LauncherTab.SETTINGS -> {
+                val persianVoiceStatus by viewModel.persianVoiceStatus.collectAsStateWithLifecycle()
+                val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+                SettingsScreen(
+                    settings = settings,
+                    vehicleLighting = vehicleLighting,
+                    persianVoiceStatus = persianVoiceStatus,
+                    bottomContentPadding = bottomContentPadding,
+                    onBack = { viewModel.selectTab(LauncherTab.DASHBOARD) },
+                    onSetDefaultHome = { viewModel.appScanner.openDefaultHomeSettings() },
+                    onOpenWidgetGallery = { viewModel.setWidgetGalleryVisible(true) },
+                    onEnterEditMode = {
+                        viewModel.selectTab(LauncherTab.DASHBOARD)
+                        viewModel.setEditMode(true)
+                    },
+                    onSelectOrientationMode = viewModel::setOrientationMode,
+                    onSelectHeadlightMode = viewModel::setHeadlightMode,
+                    onSelectThemeMode = viewModel::setThemeMode,
+                    onSelectAccent = viewModel::setAccentPalette,
+                    onSelectWallpaper = viewModel::setWallpaper,
+                    onPickCustomWallpaper = onPickCustomWallpaper,
+                    onTogglePerformanceMode = viewModel::setPerformanceMode,
+                    onToggleWelcomeVoice = viewModel::setWelcomeVoiceEnabled,
+                    onReplayWelcomeVoice = viewModel::replayWelcomeAnnouncement,
+                    onRefreshPersianVoiceStatus = viewModel::refreshPersianVoiceStatus,
+                    onInstallPersianVoice = viewModel::installPersianVoicePack,
+                    onOpenGoogleTtsStore = viewModel::openGoogleTtsStore,
+                    onOpenTtsSettings = viewModel::openTtsSettings,
+                    onCopyTtsLink = {
+                        clipboardManager.setText(
+                            androidx.compose.ui.text.AnnotatedString(
+                                com.example.system.CabinAnnouncementManager.GOOGLE_TTS_PLAY_WEB_URL
+                            )
+                        )
+                        viewModel.notifyTtsLinkCopied()
+                    },
+                    onToggle24HourClock = viewModel::setUse24HourClock,
+                    onToggleShowSeconds = viewModel::setShowSeconds,
+                    onChangeDrawerColumns = viewModel::setDrawerColumns,
+                    onChangeGlassOpacity = viewModel::setGlassOpacity,
+                    onResetDashboard = viewModel::resetDashboard
+                )
+            }
         }
     }
 }
