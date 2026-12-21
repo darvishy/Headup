@@ -9,7 +9,6 @@ import android.net.Uri
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
-import com.example.data.WeatherCondition
 import com.example.data.WeatherState
 import com.example.data.WeatherStatus
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +23,6 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.random.Random
 
 enum class PersianVoiceStatus(val labelFa: String) {
     CHECKING("در حال بررسی..."),
@@ -45,9 +43,6 @@ class CabinAnnouncementManager(private val context: Context) {
 
     @Volatile
     private var isInitialized = false
-
-    @Volatile
-    private var lastClosingTip: String? = null
 
     suspend fun announceWelcome(
         weather: WeatherState,
@@ -225,6 +220,8 @@ class CabinAnnouncementManager(private val context: Context) {
     }
 
     fun buildWelcomeScript(weather: WeatherState, calendar: Calendar = Calendar.getInstance()): String {
+        val jalali = JalaliDateConverter.fromCalendar(calendar)
+        val dateText = "${persianNumberToWords(jalali.day)} ${jalali.monthName}"
         val hour = calendar.get(Calendar.HOUR_OF_DAY)
         val minute = calendar.get(Calendar.MINUTE)
         val timeText = if (minute == 0) {
@@ -241,125 +238,22 @@ class CabinAnnouncementManager(private val context: Context) {
             } else {
                 persianNumberToWords(roundedTemp)
             }
-            "و هوا ${weather.condition.spokenFor(weather.isDay)} و دما $tempSpoken درجه"
+            "با هوای ${weather.condition.spokenFor(weather.isDay)} و دمای $tempSpoken درجه"
         } else {
             ""
         }
 
-        val closingTip = pickClosingTip(weather = weather, hour = hour)
-
         return buildString {
-            append("سلام، ")
+            append("سلام، امروز ")
+            append(dateText)
+            append("، ")
             append(timeText)
             if (weatherPart.isNotEmpty()) {
                 append(' ')
                 append(weatherPart)
             }
-            append(". ")
-            append(closingTip)
+            append(". سفر خوش.")
         }
-    }
-
-    private fun pickClosingTip(weather: WeatherState, hour: Int): String {
-        val hasWeather = weather.status == WeatherStatus.READY && weather.temperatureC != null
-        val tempC = weather.temperatureC?.roundToInt()
-        val timeTips = when (hour) {
-            in 5..10 -> listOf(
-                "صبح پرانرژی و روز خوبی پیش رو داشته باشید، کمربند ایمنی یادتان نرود.",
-                "شروع روزتان مبارک، با آرامش و تمرکز برانید و سفر خوبی داشته باشید.",
-                "صبح بخیر، در ترافیک صبحگاهی فاصله ایمن را حفظ کنید و روز موفقی بسازید."
-            )
-            in 11..16 -> listOf(
-                "ظهر و بعدازظهر خوبی داشته باشید، نوشیدن آب برای حفظ تمرکز فراموش نشود.",
-                "سفر خوش و آرامی برای شما آرزومندیم، با حوصله و ایمن رانندگی کنید.",
-                "در مسیرتان هوشیار باشید و کمربند ایمنی را پیش از حرکت ببندید."
-            )
-            in 17..20 -> listOf(
-                "عصر خوبی داشته باشید، با کم شدن نور هوا چراغ‌های کوچک خودرو را روشن کنید.",
-                "غروب آرامی پیش روی شماست، به عابران پیاده و ترافیک عصرگاهی بیشتر دقت کنید.",
-                "سفر عصرگاهی خوبی برایتان آرزو می‌کنیم، با آرامش به مقصد برسید."
-            )
-            else -> listOf(
-                "شب بخیر و سفر ایمنی داشته باشید، نور چراغ‌ها را مناسب جاده تنظیم کنید.",
-                "در رانندگی شبانه مراقب خستگی باشید و در صورت نیاز کمی استراحت کنید.",
-                "جاده شبانه خلوت و آرام است، با سرعت مطمئنه و تمرکز کامل حرکت کنید."
-            )
-        }
-
-        val weatherTips = if (!hasWeather) {
-            emptyList()
-        } else {
-            val baseTips = when (weather.condition) {
-                WeatherCondition.RAIN, WeatherCondition.DRIZZLE -> listOf(
-                    "به دلیل بارندگی و لغزندگی جاده، سرعت را کم کرده و فاصله ایمن را بیشتر کنید.",
-                    "لطفاً از سلامت برف‌پاک‌کن‌ها مطمئن شوید و در مسیرهای خیس با احتیاط ترمز بگیرید.",
-                    "هوای بارانی است، چراغ‌های خودرو را روشن نگه دارید تا دید بهتری داشته باشید."
-                )
-                WeatherCondition.FOG -> listOf(
-                    "در هوای مه‌آلود چراغ‌های مه‌شکن و نور پایین را روشن کرده و از تغییر خط ناگهانی بپرهیزید.",
-                    "دید جاده محدود است، با سرعت مطمئنه حرکت کنید و فاصله ایمن را حفظ نمایید."
-                )
-                WeatherCondition.SNOW -> listOf(
-                    "به دلیل بارش برف و احتمال یخ‌زدگی، بسیار نرم شتاب بگیرید و به آرامی ترمز کنید.",
-                    "هوای برفی و سرد است، مراقب نقاط یخ‌زده سطح جاده باشید و ایمن برانید."
-                )
-                WeatherCondition.THUNDERSTORM -> listOf(
-                    "شرایط رعد و برق برقرار است، سرعت را کاهش دهید و از مسیرهای آب‌گرفته دوری کنید.",
-                    "با توجه به ناپایداری هوا، با تمرکز کامل رانندگی کنید و چراغ‌ها را روشن نگه دارید."
-                )
-                WeatherCondition.CLEAR -> if (weather.isDay) {
-                    listOf(
-                        "هوای صاف و درخشانی است، برای رانندگی راحت‌تر از عینک آفتابی استفاده کنید.",
-                        "آسمان کاملاً صاف است، از این هوای خوب لذت ببرید و سفر ایمنی داشته باشید."
-                    )
-                } else {
-                    listOf(
-                        "آسمان شب صاف و آرام است، سفر لذت‌بخش و بی‌خطری برایتان آرزومندیم.",
-                        "در این شب صاف و آرام، با سرعت مطمئنه برانید و مراقب مسیر باشید."
-                    )
-                }
-                WeatherCondition.PARTLY_CLOUDY, WeatherCondition.CLOUDY -> listOf(
-                    "هوای ابری و مطبوعی برای رانندگی برقرار است، سفر خوبی داشته باشید.",
-                    "نور ملایم هوا شرایط دلپذیری ساخته، با آرامش و ایمن به مسیر ادامه دهید."
-                )
-            }
-
-            val tempTips = when {
-                tempC != null && tempC >= 33 -> listOf(
-                    "هوا بسیار گرم است، تهویه خودرو را تنظیم کنید و نوشیدن آب را فراموش نکنید."
-                )
-                tempC != null && tempC <= 3 -> listOf(
-                    "دمای هوا نزدیک صفر است، مراقب لغزندگی و یخ‌زدگی صبحگاهی و شبانه جاده باشید."
-                )
-                else -> emptyList()
-            }
-
-            baseTips + tempTips
-        }
-
-        val isSevereWeather = hasWeather && weather.condition in setOf(
-            WeatherCondition.RAIN,
-            WeatherCondition.DRIZZLE,
-            WeatherCondition.FOG,
-            WeatherCondition.SNOW,
-            WeatherCondition.THUNDERSTORM
-        )
-
-        // Prioritize safety tips in adverse weather; otherwise blend weather & time-of-day naturally
-        val pool = when {
-            isSevereWeather -> weatherTips
-            weatherTips.isNotEmpty() -> weatherTips + timeTips
-            else -> timeTips
-        }
-
-        val candidates = if (pool.size > 1 && lastClosingTip != null) {
-            pool.filterNot { it == lastClosingTip }
-        } else {
-            pool
-        }
-        val selected = candidates[Random.nextInt(candidates.size)]
-        lastClosingTip = selected
-        return selected
     }
 
     private fun playCabinChime() {

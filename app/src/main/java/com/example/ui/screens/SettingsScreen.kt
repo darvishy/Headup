@@ -287,7 +287,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 ToggleSettingRow(
                     title = "پخش پیام مهماندار در شروع لانچر",
-                    subtitle = "زنگ سه‌نُت فرودگاهی، اعلام زمان، هوا و دما همراه با نکته پایانی متناسب با شرایط",
+                    subtitle = "زنگ سه‌نُت فرودگاهی و اعلام تاریخ، ساعت، وضعیت هوا و دما با پایان «سفر خوش»",
                     checked = settings.welcomeVoiceEnabled,
                     onCheckedChange = onToggleWelcomeVoice,
                     testTag = "welcome_voice_switch"
