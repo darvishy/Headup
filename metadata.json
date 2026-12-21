@@ -1,0 +1,6 @@
+{
+  "name": "شتاب لانچر",
+  "description": "لانچر مدرن و سریع برای مانیتور اندروید با پشتیبانی از ویجت‌های سفارشی و ویجت‌های سیستم",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
