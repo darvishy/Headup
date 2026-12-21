@@ -77,6 +77,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val lightingMonitor = VehicleLightingMonitor(application)
     val weatherRepository = WeatherRepository()
     val cabinAnnouncer = CabinAnnouncementManager(application)
+    private val speedAlertMonitor = com.example.system.SpeedAlertMonitor()
+    private val speedAlertPrefs = application.getSharedPreferences("shetab_speed_alerts", android.content.Context.MODE_PRIVATE)
     val widgetHostManager = WidgetHostManager(application)
 
     private val _currentTab = MutableStateFlow(LauncherTab.DASHBOARD)
@@ -128,6 +130,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _persianVoiceStatus = MutableStateFlow(com.example.system.PersianVoiceStatus.CHECKING)
     val persianVoiceStatus: StateFlow<com.example.system.PersianVoiceStatus> = _persianVoiceStatus.asStateFlow()
+
+    private val _speedAlertsEnabled = MutableStateFlow(
+        speedAlertPrefs.getBoolean("speed_alerts_enabled", true)
+    )
+    val speedAlertsEnabled: StateFlow<Boolean> = _speedAlertsEnabled.asStateFlow()
+
+    private val _selectedVehicle = MutableStateFlow(
+        com.example.data.VehicleModel.fromName(
+            speedAlertPrefs.getString("selected_vehicle_model", com.example.data.VehicleModel.PEUGEOT_405.name)
+        )
+    )
+    val selectedVehicle: StateFlow<com.example.data.VehicleModel> = _selectedVehicle.asStateFlow()
 
     private val hasPlayedWelcome = AtomicBoolean(false)
     private var lastWeatherCoords: Pair<Double, Double>? = null
@@ -239,7 +253,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         startWeatherLoop()
         observeCustomWallpaper()
         refreshPersianVoiceStatus()
+        startSpeedAlertLoop()
         triggerFirstStartWelcomeAnnouncement()
+    }
+
+    private fun startSpeedAlertLoop() {
+        viewModelScope.launch {
+            gpsTelemetry.collect { gps ->
+                val triggered = speedAlertMonitor.onTelemetry(
+                    telemetry = gps,
+                    enabled = _speedAlertsEnabled.value
+                ) ?: return@collect
+                _snackbarEvents.tryEmit(
+                    SnackbarEvent.Message("سرعت ${triggered.thresholdKmh} کیلومتر: ${triggered.message}")
+                )
+                cabinAnnouncer.speakSpeedAlert(message = triggered.message)
+            }
+        }
     }
 
     private fun startWeatherLoop() {
@@ -315,6 +345,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setWelcomeVoiceEnabled(enabled: Boolean) = updateSettings { it.copy(welcomeVoiceEnabled = enabled) }
+
+    fun setSpeedAlertsEnabled(enabled: Boolean) {
+        _speedAlertsEnabled.value = enabled
+        speedAlertPrefs.edit().putBoolean("speed_alerts_enabled", enabled).apply()
+        if (!enabled) speedAlertMonitor.reset()
+    }
+
+    fun setSelectedVehicle(model: com.example.data.VehicleModel) {
+        _selectedVehicle.value = model
+        speedAlertPrefs.edit().putString("selected_vehicle_model", model.name).apply()
+        _snackbarEvents.tryEmit(
+            SnackbarEvent.Message("خودروی داشبورد به ${model.displayNameFa} تغییر کرد")
+        )
+    }
+
+    fun testSpeedAlert(thresholdKmh: Int) {
+        val rule = com.example.system.SpeedAlertMonitor.ruleFor(thresholdKmh) ?: return
+        viewModelScope.launch {
+            _snackbarEvents.tryEmit(
+                SnackbarEvent.Message("تست هشدار ${rule.thresholdKmh}: ${rule.message}")
+            )
+            cabinAnnouncer.speakSpeedAlert(
+                message = rule.message,
+                onNotice = { msg -> _snackbarEvents.tryEmit(SnackbarEvent.Message(msg)) }
+            )
+        }
+    }
 
     fun refreshPersianVoiceStatus() {
         viewModelScope.launch {

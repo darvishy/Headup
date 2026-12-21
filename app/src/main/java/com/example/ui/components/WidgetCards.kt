@@ -99,6 +99,7 @@ import com.example.data.GpsTelemetry
 import com.example.data.HeadlightMode
 import com.example.data.SystemTelemetry
 import com.example.data.VehicleLightingState
+import com.example.data.VehicleModel
 import com.example.data.WeatherState
 import com.example.data.WidgetSpan
 import com.example.system.JalaliDateConverter
@@ -564,6 +565,7 @@ fun SpeedometerWidgetContent(
     gps: GpsTelemetry,
     lightingState: VehicleLightingState,
     headlightMode: HeadlightMode,
+    selectedVehicle: VehicleModel,
     performanceMode: Boolean,
     onCycleHeadlightMode: () -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -658,60 +660,103 @@ fun SpeedometerWidgetContent(
         label = "headlights_alpha"
     )
     val headlightGlow = ((0.10f + (smoothSpeed / 180f) * 0.24f) * lightsAlpha).coerceIn(0f, 0.36f)
+    val carName = selectedVehicle.displayNameFa
     val speedStatusLabel = when {
-        gps.status != GpsStatus.ACTIVE -> "پژو ۴۰۵ Mi16 • آماده حرکت"
-        activeSpeed < 2f -> "پژو ۴۰۵ Mi16 • متوقف"
-        activeSpeed < 60f -> "پژو ۴۰۵ Mi16 • حرکت شهری"
-        activeSpeed < 110f -> "پژو ۴۰۵ Mi16 • بزرگراه"
-        activeSpeed < 120f -> "پژو ۴۰۵ Mi16 • هشدار سرعت"
-        activeSpeed < 140f -> "پژو ۴۰۵ Mi16 • سرعت زیاد"
-        else -> "پژو ۴۰۵ Mi16 • حداکثر هشدار"
+        gps.status != GpsStatus.ACTIVE -> "$carName • آماده حرکت"
+        activeSpeed < 2f -> "$carName • متوقف"
+        activeSpeed < 60f -> "$carName • حرکت شهری"
+        activeSpeed < 110f -> "$carName • بزرگراه"
+        activeSpeed < 120f -> "$carName • هشدار سرعت"
+        activeSpeed < 140f -> "$carName • سرعت زیاد"
+        else -> "$carName • حداکثر هشدار"
     }
+    val carScaleX = if (selectedVehicle.mirrorHorizontally) -1.03f else 1.03f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF060A12))
     ) {
-        // Base layer: Silver Peugeot 405 Mi16 with headlights OFF
-        Image(
-            painter = painterResource(id = R.drawable.peugeot_405_lights_off_1797848588728),
-            contentDescription = if (lightsOn) {
-                "خودرو پژو ۴۰۵ نقره‌ای با بال Mi16 و چراغ‌های روشن"
-            } else {
-                "خودرو پژو ۴۰۵ نقره‌ای با بال Mi16 و چراغ‌های خاموش"
-            },
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.BottomCenter,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = carBobDp.dp.toPx()
-                    translationX = carShiftX.dp.toPx()
-                    rotationZ = carPitchDeg
-                    scaleX = 1.03f
-                    scaleY = 1.03f
-                }
-        )
-
-        // Overlay layer: Pixel-matched Peugeot 405 Mi16 with headlights ON, synced to vehicle small lights / ILL wire
-        if (lightsAlpha > 0.005f) {
+        val lightsOffRes = selectedVehicle.lightsOffDrawableRes
+        if (lightsOffRes != null) {
+            // Dual pixel-matched layers (lights OFF base + lights ON overlay)
             Image(
-                painter = painterResource(id = R.drawable.img_peugeot_405_mi16_1797840787223),
-                contentDescription = null,
+                painter = painterResource(id = lightsOffRes),
+                contentDescription = if (lightsOn) {
+                    "خودرو $carName با چراغ‌های روشن"
+                } else {
+                    "خودرو $carName با چراغ‌های خاموش"
+                },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.BottomCenter,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = lightsAlpha
                         translationY = carBobDp.dp.toPx()
                         translationX = carShiftX.dp.toPx()
                         rotationZ = carPitchDeg
-                        scaleX = 1.03f
+                        scaleX = carScaleX
                         scaleY = 1.03f
                     }
             )
+            if (lightsAlpha > 0.005f) {
+                Image(
+                    painter = painterResource(id = selectedVehicle.lightsOnDrawableRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = lightsAlpha
+                            translationY = carBobDp.dp.toPx()
+                            translationX = carShiftX.dp.toPx()
+                            rotationZ = carPitchDeg
+                            scaleX = carScaleX
+                            scaleY = 1.03f
+                        }
+                )
+            }
+        } else {
+            // Single photorealistic layer with smooth dimming when vehicle small lights / ILL are OFF
+            Image(
+                painter = painterResource(id = selectedVehicle.lightsOnDrawableRes),
+                contentDescription = if (lightsOn) {
+                    "خودرو $carName با چراغ‌های روشن"
+                } else {
+                    "خودرو $carName با چراغ‌های خاموش"
+                },
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.BottomCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = carBobDp.dp.toPx()
+                        translationX = carShiftX.dp.toPx()
+                        rotationZ = carPitchDeg
+                        scaleX = carScaleX
+                        scaleY = 1.03f
+                        alpha = 0.62f + lightsAlpha * 0.38f
+                    }
+            )
+            if (lightsAlpha < 0.995f) {
+                // Darken the right-side headlight glare smoothly when lights are switched OFF
+                val offStrength = (1f - lightsAlpha).coerceIn(0f, 1f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF03060B).copy(alpha = 0.62f * offStrength),
+                                Color(0xFF03060B).copy(alpha = 0.28f * offStrength),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.72f, size.height * 0.62f),
+                            radius = size.width * 0.34f
+                        ),
+                        size = size
+                    )
+                }
+            }
         }
 
         // Atmospheric top fade keeping the bright silver Peugeot 405 Mi16 crystal clear

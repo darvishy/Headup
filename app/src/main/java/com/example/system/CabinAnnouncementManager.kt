@@ -49,33 +49,8 @@ class CabinAnnouncementManager(private val context: Context) {
         onNotice: ((String) -> Unit)? = null
     ) {
         val message = buildWelcomeScript(weather)
+        val engine = preparePersianEngine(speechRate = 0.87f, onNotice = onNotice) ?: return
 
-        // Ensure TTS is initialized before playing the chime so timing feels seamless
-        val engine = ensureTtsReady()
-        if (engine == null) {
-            onNotice?.invoke("سرویس گفتار (TTS) روی دستگاه در دسترس نیست")
-            return
-        }
-
-        val persianLocale = Locale.Builder().setLanguage("fa").setRegion("IR").build()
-        val langResult = runCatching { engine.isLanguageAvailable(persianLocale) }
-            .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
-
-        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Try generic Persian locale before warning user
-            val genericFa = Locale.Builder().setLanguage("fa").build()
-            val genericRes = runCatching { engine.isLanguageAvailable(genericFa) }
-                .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
-            if (genericRes == TextToSpeech.LANG_MISSING_DATA || genericRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                onNotice?.invoke("برای پخش خوشامدگویی فارسی، بسته زبان فارسی را در تنظیمات گفتار اندروید نصب کنید")
-                return
-            }
-            configureFemaleFlightAttendantVoice(engine, genericFa)
-        } else {
-            configureFemaleFlightAttendantVoice(engine, persianLocale)
-        }
-
-        // Play warm airplane two-tone cabin chime (G5 -> E5)
         withContext(Dispatchers.IO) {
             playCabinChime()
         }
@@ -84,6 +59,51 @@ class CabinAnnouncementManager(private val context: Context) {
         runCatching {
             engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "peugeot405_cabin_welcome")
         }
+    }
+
+    suspend fun speakSpeedAlert(
+        message: String,
+        onNotice: ((String) -> Unit)? = null
+    ) {
+        val engine = preparePersianEngine(speechRate = 0.96f, onNotice = onNotice) ?: return
+
+        withContext(Dispatchers.IO) {
+            playSpeedAlertBeep()
+        }
+        delay(80L)
+
+        runCatching {
+            engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "shetab_speed_alert")
+        }
+    }
+
+    private suspend fun preparePersianEngine(
+        speechRate: Float,
+        onNotice: ((String) -> Unit)?
+    ): TextToSpeech? {
+        val engine = ensureTtsReady()
+        if (engine == null) {
+            onNotice?.invoke("سرویس گفتار (TTS) روی دستگاه در دسترس نیست")
+            return null
+        }
+
+        val persianLocale = Locale.Builder().setLanguage("fa").setRegion("IR").build()
+        val langResult = runCatching { engine.isLanguageAvailable(persianLocale) }
+            .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
+
+        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+            val genericFa = Locale.Builder().setLanguage("fa").build()
+            val genericRes = runCatching { engine.isLanguageAvailable(genericFa) }
+                .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
+            if (genericRes == TextToSpeech.LANG_MISSING_DATA || genericRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                onNotice?.invoke("برای پخش پیام فارسی، بسته زبان فارسی را از تنظیمات دانلود کنید")
+                return null
+            }
+            configureFemaleFlightAttendantVoice(engine, genericFa, speechRate)
+        } else {
+            configureFemaleFlightAttendantVoice(engine, persianLocale, speechRate)
+        }
+        return engine
     }
 
     suspend fun checkPersianVoiceStatus(): PersianVoiceStatus {
@@ -162,7 +182,11 @@ class CabinAnnouncementManager(private val context: Context) {
         }
     }
 
-    private fun configureFemaleFlightAttendantVoice(engine: TextToSpeech, targetLocale: Locale) {
+    private fun configureFemaleFlightAttendantVoice(
+        engine: TextToSpeech,
+        targetLocale: Locale,
+        speechRate: Float = 0.87f
+    ) {
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -186,8 +210,7 @@ class CabinAnnouncementManager(private val context: Context) {
             }
         }
 
-        // Calm, warm, poised airline cabin announcement cadence
-        engine.setSpeechRate(0.87f)
+        engine.setSpeechRate(speechRate)
         engine.setPitch(if (foundExplicitFemale) 1.03f else 1.12f)
     }
 
@@ -342,6 +365,57 @@ class CabinAnnouncementManager(private val context: Context) {
             track.write(buffer, 0, buffer.size)
             track.play()
             Thread.sleep((totalDurationSec * 1000.0).toLong() + 40L)
+            track.stop()
+            track.release()
+        }
+    }
+
+    private fun playSpeedAlertBeep() {
+        runCatching {
+            val sampleRate = 44100
+            val beepSamples = (sampleRate * 0.09).toInt()
+            val gapSamples = (sampleRate * 0.06).toInt()
+            val totalSamples = beepSamples * 2 + gapSamples
+            val buffer = ShortArray(totalSamples)
+
+            fun writePing(startIdx: Int, freqHz: Double) {
+                for (i in 0 until beepSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val attack = (t / 0.005).coerceAtMost(1.0)
+                    val decay = exp(-t * 14.0)
+                    val wave = sin(2.0 * PI * freqHz * t) * 0.85 +
+                        sin(2.0 * PI * freqHz * 2.0 * t) * 0.15
+                    buffer[startIdx + i] = (wave * attack * decay * 0.55 * Short.MAX_VALUE)
+                        .toInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+            }
+
+            writePing(0, 880.0)
+            writePing(beepSamples + gapSamples, 1046.5)
+
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(buffer.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+
+            track.write(buffer, 0, buffer.size)
+            track.play()
+            Thread.sleep(((totalSamples.toDouble() / sampleRate) * 1000.0).toLong() + 30L)
             track.stop()
             track.release()
         }

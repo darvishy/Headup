@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
@@ -67,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -84,6 +86,7 @@ import com.example.data.LauncherSettingsEntity
 import com.example.data.OrientationMode
 import com.example.data.ThemeMode
 import com.example.data.VehicleLightingState
+import com.example.data.VehicleModel
 import com.example.data.WallpaperOption
 import com.example.system.CabinAnnouncementManager
 import com.example.system.PersianVoiceStatus
@@ -98,7 +101,9 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: LauncherSettingsEntity,
     vehicleLighting: VehicleLightingState,
+    selectedVehicle: VehicleModel,
     persianVoiceStatus: PersianVoiceStatus,
+    speedAlertsEnabled: Boolean,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onSetDefaultHome: () -> Unit,
@@ -106,6 +111,7 @@ fun SettingsScreen(
     onEnterEditMode: () -> Unit,
     onSelectOrientationMode: (OrientationMode) -> Unit,
     onSelectHeadlightMode: (HeadlightMode) -> Unit,
+    onSelectVehicle: (VehicleModel) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectAccent: (AccentPalette) -> Unit,
     onSelectWallpaper: (WallpaperOption) -> Unit,
@@ -113,6 +119,8 @@ fun SettingsScreen(
     onTogglePerformanceMode: (Boolean) -> Unit,
     onToggleWelcomeVoice: (Boolean) -> Unit,
     onReplayWelcomeVoice: () -> Unit,
+    onToggleSpeedAlerts: (Boolean) -> Unit,
+    onTestSpeedAlert: (Int) -> Unit,
     onRefreshPersianVoiceStatus: () -> Unit,
     onInstallPersianVoice: () -> Unit,
     onOpenGoogleTtsStore: () -> Unit,
@@ -211,6 +219,129 @@ fun SettingsScreen(
             }
         }
 
+        // Vehicle Model Selector (15 real-world cars)
+        item {
+            SettingsCard(glassAlpha = glassAlpha) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SectionTitle(Icons.Rounded.DirectionsCar, "مدل خودروی داشبورد")
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = "${selectedVehicle.shortNameFa} (${VehicleModel.entries.size} مدل)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "خودروی دلخواه خود را برای نمایش روی ویجت سرعت صفحه اصلی انتخاب کنید",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(VehicleModel.entries, key = { it.name }) { car ->
+                        val isSelected = car == selectedVehicle
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                Color(0xFF0A101A)
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .width(156.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelectVehicle(car) }
+                                .testTag("vehicle_option_${car.name.lowercase()}")
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(84.dp)
+                                        .background(Color(0xFF060A12))
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = car.lightsOnDrawableRes),
+                                        contentDescription = car.displayNameFa,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = Alignment.BottomCenter,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = if (car.mirrorHorizontally) -1.0f else 1.0f
+                                            }
+                                    )
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "انتخاب شده",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = car.shortNameFa,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = car.manufacturerFa,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Vehicle Small Lights / ILL Sync
         item {
             SettingsCard(glassAlpha = glassAlpha) {
@@ -218,7 +349,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 val statusText = if (vehicleLighting.isSmallLightsOn) "روشن" else "خاموش"
                 Text(
-                    text = "در حالت «خودکار»، چراغ‌های پژو ۴۰۵ همراه با سیم چراغ کوچک مانیتور (ILL) یا حالت شب سیستم روشن و خاموش می‌شوند. وضعیت فعلی تشخیص داده‌شده: $statusText (${vehicleLighting.source.labelFa})",
+                    text = "در حالت «خودکار»، چراغ‌های خودرو همراه با سیم چراغ کوچک مانیتور (ILL) یا حالت شب سیستم روشن و خاموش می‌شوند. وضعیت فعلی تشخیص داده‌شده: $statusText (${vehicleLighting.source.labelFa})",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -292,6 +423,36 @@ fun SettingsScreen(
                     onCheckedChange = onToggleWelcomeVoice,
                     testTag = "welcome_voice_switch"
                 )
+                Spacer(Modifier.height(8.dp))
+                ToggleSettingRow(
+                    title = "هشدار صوتی سرعت بالا",
+                    subtitle = "۱۱۰: بپا جریمه نشی  •  ۱۴۰: الله یارت  •  ۱۶۰: حیف جوونیته",
+                    checked = speedAlertsEnabled,
+                    onCheckedChange = onToggleSpeedAlerts,
+                    testTag = "speed_alerts_switch"
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        110 to "تست ۱۱۰+",
+                        140 to "تست ۱۴۰+",
+                        160 to "تست ۱۶۰+"
+                    ).forEach { (speed, label) ->
+                        OutlinedButton(
+                            onClick = { onTestSpeedAlert(speed) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("test_speed_alert_$speed")
+                        ) {
+                            Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(label)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),

@@ -436,14 +436,17 @@ private fun LauncherTabHost(
         label = "launcher_tab"
     ) { tab ->
         when (tab) {
-            LauncherTab.DASHBOARD -> DashboardScreen(
-                widgets = widgets,
-                settings = settings,
-                nowMillis = nowMillis,
-                telemetry = telemetry,
-                gpsTelemetry = gpsTelemetry,
-                vehicleLighting = vehicleLighting,
-                weatherState = weatherState,
+            LauncherTab.DASHBOARD -> {
+                val selectedVehicle by viewModel.selectedVehicle.collectAsStateWithLifecycle()
+                DashboardScreen(
+                    widgets = widgets,
+                    settings = settings,
+                    nowMillis = nowMillis,
+                    telemetry = telemetry,
+                    gpsTelemetry = gpsTelemetry,
+                    vehicleLighting = vehicleLighting,
+                    selectedVehicle = selectedVehicle,
+                    weatherState = weatherState,
                 pinnedApps = pinnedApps,
                 tripTimers = tripTimers,
                 isBoosting = isBoosting,
@@ -476,6 +479,7 @@ private fun LauncherTabHost(
                 onCycleSize = viewModel::cycleWidgetSize,
                 onDeleteWidget = viewModel::deleteWidget
             )
+            }
             LauncherTab.APPS -> AppDrawerScreen(
                 apps = filteredApps,
                 isLoading = isLoadingApps,
@@ -497,11 +501,15 @@ private fun LauncherTabHost(
             )
             LauncherTab.SETTINGS -> {
                 val persianVoiceStatus by viewModel.persianVoiceStatus.collectAsStateWithLifecycle()
+                val speedAlertsEnabled by viewModel.speedAlertsEnabled.collectAsStateWithLifecycle()
+                val selectedVehicle by viewModel.selectedVehicle.collectAsStateWithLifecycle()
                 val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
                 SettingsScreen(
                     settings = settings,
                     vehicleLighting = vehicleLighting,
+                    selectedVehicle = selectedVehicle,
                     persianVoiceStatus = persianVoiceStatus,
+                    speedAlertsEnabled = speedAlertsEnabled,
                     bottomContentPadding = bottomContentPadding,
                     onBack = { viewModel.selectTab(LauncherTab.DASHBOARD) },
                     onSetDefaultHome = { viewModel.appScanner.openDefaultHomeSettings() },
@@ -512,6 +520,7 @@ private fun LauncherTabHost(
                     },
                     onSelectOrientationMode = viewModel::setOrientationMode,
                     onSelectHeadlightMode = viewModel::setHeadlightMode,
+                    onSelectVehicle = viewModel::setSelectedVehicle,
                     onSelectThemeMode = viewModel::setThemeMode,
                     onSelectAccent = viewModel::setAccentPalette,
                     onSelectWallpaper = viewModel::setWallpaper,
@@ -519,6 +528,8 @@ private fun LauncherTabHost(
                     onTogglePerformanceMode = viewModel::setPerformanceMode,
                     onToggleWelcomeVoice = viewModel::setWelcomeVoiceEnabled,
                     onReplayWelcomeVoice = viewModel::replayWelcomeAnnouncement,
+                    onToggleSpeedAlerts = viewModel::setSpeedAlertsEnabled,
+                    onTestSpeedAlert = viewModel::testSpeedAlert,
                     onRefreshPersianVoiceStatus = viewModel::refreshPersianVoiceStatus,
                     onInstallPersianVoice = viewModel::installPersianVoicePack,
                     onOpenGoogleTtsStore = viewModel::openGoogleTtsStore,
