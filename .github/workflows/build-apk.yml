@@ -84,10 +84,28 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
-      - name: Prepare APK output
+      - name: Align, sign (v1+v2+v3), and verify APK
         run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT="$SDK_ROOT/build-tools/37.0.0"
+          if [ ! -x "$BT/apksigner" ]; then
+            BT="$(find "$SDK_ROOT/build-tools" -maxdepth 1 -type d | sort -V | tail -n 1)"
+          fi
+          echo "Using build-tools: $BT"
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ShetabLauncher-debug.apk
+          "$BT/zipalign" -f -P 16 4 app/build/outputs/apk/debug/app-debug.apk dist/ShetabLauncher-aligned.apk
+          "$BT/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out dist/ShetabLauncher-debug.apk \
+            dist/ShetabLauncher-aligned.apk
+          rm -f dist/ShetabLauncher-aligned.apk dist/ShetabLauncher-debug.apk.idsig
+          "$BT/apksigner" verify --min-sdk-version 21 --verbose dist/ShetabLauncher-debug.apk
           ls -lh dist/ShetabLauncher-debug.apk
 
       - name: Upload APK artifact
