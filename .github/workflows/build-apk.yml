@@ -30,17 +30,42 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses & install API 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK root not found"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          set -o pipefail
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0"
+
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -sfn android-37.0 "$SDK_ROOT/platforms/android-37"
+          fi
 
       - name: Prepare debug signing keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
           else
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -57,12 +82,13 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
-      - name: Rename APK output
+      - name: Prepare APK output
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/ShetabLauncher-debug.apk
+          ls -lh dist/ShetabLauncher-debug.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -72,19 +98,34 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish APK to GitHub Release (tagged)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/ShetabLauncher-debug.apk
-          generate_release_notes: true
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+            TITLE="ShetabLauncher $TAG"
+          else
+            TAG="latest"
+            TITLE="Latest Build ($SHORT_SHA)"
+          fi
 
-      - name: Publish APK to rolling latest GitHub Release
-        if: "!startsWith(github.ref, 'refs/tags/')"
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Latest Build (${{ github.sha }})
-          files: dist/ShetabLauncher-debug.apk
-          prerelease: false
-          make_latest: "true"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/ShetabLauncher-debug.apk --clobber
+            if [ "$TAG" = "latest" ]; then
+              gh release edit "$TAG" --title "$TITLE" --notes "Automatic debug APK build from commit $SHORT_SHA." --latest
+            fi
+          else
+            if [ "$TAG" = "latest" ]; then
+              gh release create "$TAG" dist/ShetabLauncher-debug.apk \
+                --title "$TITLE" \
+                --notes "Automatic debug APK build from commit $SHORT_SHA." \
+                --target "$GITHUB_SHA" \
+                --latest
+            else
+              gh release create "$TAG" dist/ShetabLauncher-debug.apk \
+                --title "$TITLE" \
+                --generate-notes
+            fi
+          fi
