@@ -6,12 +6,21 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import android.util.Log
 import com.example.data.WeatherState
 import com.example.data.WeatherStatus
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Calendar
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -22,16 +31,25 @@ import kotlin.math.sin
 
 /**
  * Plays an authentic airplane cabin-style welcome announcement in Persian using
- * a soft synthesized two-tone ding-dong chime followed by Android TextToSpeech
- * configured with the best available female Persian voice.
+ * a warm synthesized two-tone ding-dong chime followed by the EMBEDDED offline
+ * neural Persian female TTS engine (sherpa-onnx + Khadijah Matcha-TTS + Vocos + espeak-ng-data).
+ * Zero internet connection or external Android TTS language packs are required.
  */
 class CabinAnnouncementManager(private val context: Context) {
 
-    @Volatile
-    private var tts: TextToSpeech? = null
+    private val engineMutex = Mutex()
 
     @Volatile
-    private var isInitialized = false
+    private var embeddedTts: OfflineTts? = null
+
+    @Volatile
+    private var systemTts: TextToSpeech? = null
+
+    @Volatile
+    private var systemTtsReady = false
+
+    @Volatile
+    private var activeTrack: AudioTrack? = null
 
     suspend fun announceWelcome(
         weather: WeatherState,
@@ -39,10 +57,151 @@ class CabinAnnouncementManager(private val context: Context) {
     ) {
         val message = buildWelcomeScript(weather)
 
-        // Ensure TTS is initialized before playing the chime so timing feels seamless
-        val engine = ensureTtsReady()
+        val spokenByEmbedded = withContext(Dispatchers.IO) {
+            trySpeakWithEmbeddedEngine(message)
+        }
+        if (spokenByEmbedded) return
+
+        Log.w(TAG, "Embedded Persian TTS unavailable; falling back to system Android TTS")
+        speakWithSystemFallback(message, onNotice)
+    }
+
+    private suspend fun trySpeakWithEmbeddedEngine(message: String): Boolean {
+        return runCatching {
+            val engine = ensureEmbeddedEngineReady() ?: return false
+            val audio = engine.generate(text = message, sid = 0, speed = EMBEDDED_SPEECH_SPEED)
+            val samples = audio.samples
+            if (samples.isEmpty()) return false
+
+            // Play authentic two-tone airplane cabin chime (G5 -> E5) immediately before voice
+            playCabinChime()
+            delay(200L)
+
+            playFloatPcm(samples = samples, sampleRate = audio.sampleRate)
+            true
+        }.getOrElse { error ->
+            Log.e(TAG, "Embedded Persian TTS failed", error)
+            false
+        }
+    }
+
+    private suspend fun ensureEmbeddedEngineReady(): OfflineTts? = engineMutex.withLock {
+        embeddedTts?.let { return it }
+
+        // Remove legacy v1 model folder if present so old 60 MB files don't linger
+        val legacyDir = File(context.filesDir, LEGACY_MODEL_STORAGE_DIR)
+        if (legacyDir.exists()) {
+            runCatching { legacyDir.deleteRecursively() }
+        }
+
+        val targetDir = File(context.filesDir, MODEL_STORAGE_DIR)
+        val readyMarker = File(targetDir, READY_MARKER_NAME)
+        val modelFile = File(targetDir, MODEL_FILE_NAME)
+        val vocoderFile = File(targetDir, VOCODER_FILE_NAME)
+        val tokensFile = File(targetDir, TOKENS_FILE_NAME)
+        val dataDir = File(targetDir, ESPEAK_DIR_NAME)
+
+        if (!readyMarker.exists() ||
+            !modelFile.exists() ||
+            !vocoderFile.exists() ||
+            !tokensFile.exists() ||
+            !dataDir.exists()
+        ) {
+            Log.i(TAG, "Extracting embedded Persian Matcha-TTS voice model (Khadijah)...")
+            targetDir.mkdirs()
+            copyAssetTree(ASSET_TTS_ROOT, targetDir)
+            readyMarker.writeText("ok")
+        }
+
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val config = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                matcha = OfflineTtsMatchaModelConfig(
+                    acousticModel = modelFile.absolutePath,
+                    vocoder = vocoderFile.absolutePath,
+                    lexicon = "",
+                    tokens = tokensFile.absolutePath,
+                    dataDir = dataDir.absolutePath,
+                    dictDir = "",
+                    noiseScale = 1.0f,
+                    lengthScale = 1.0f
+                ),
+                numThreads = threads,
+                debug = false,
+                provider = "cpu"
+            )
+        )
+
+        val engine = OfflineTts(assetManager = null, config = config)
+        embeddedTts = engine
+        engine
+    }
+
+    private fun copyAssetTree(assetPath: String, destDir: File) {
+        val assetManager = context.assets
+        val children = assetManager.list(assetPath).orEmpty()
+        if (children.isEmpty()) {
+            destDir.parentFile?.mkdirs()
+            assetManager.open(assetPath).use { input ->
+                FileOutputStream(destDir).use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+        } else {
+            destDir.mkdirs()
+            for (child in children) {
+                copyAssetTree("$assetPath/$child", File(destDir, child))
+            }
+        }
+    }
+
+    private fun playFloatPcm(samples: FloatArray, sampleRate: Int) {
+        // Gentle boost & soft clipping to make speech crisp inside a car cabin
+        val pcm16 = ShortArray(samples.size) { i ->
+            val scaled = (samples[i] * 1.18f).coerceIn(-1f, 1f)
+            (scaled * Short.MAX_VALUE).toInt().toShort()
+        }
+
+        stopActiveTrack()
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(pcm16.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+
+        activeTrack = track
+        try {
+            track.write(pcm16, 0, pcm16.size)
+            track.play()
+            val durationMs = ((pcm16.size.toDouble() / sampleRate) * 1000.0).toLong() + 180L
+            Thread.sleep(durationMs)
+        } finally {
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            if (activeTrack === track) activeTrack = null
+        }
+    }
+
+    private suspend fun speakWithSystemFallback(
+        message: String,
+        onNotice: ((String) -> Unit)?
+    ) {
+        val engine = ensureSystemTtsReady()
         if (engine == null) {
-            onNotice?.invoke("سرویس گفتار (TTS) روی دستگاه در دسترس نیست")
+            onNotice?.invoke("خطا در راه‌اندازی موتور صوتی فارسی داخلی")
             return
         }
 
@@ -51,52 +210,45 @@ class CabinAnnouncementManager(private val context: Context) {
             .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
 
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Try generic Persian locale before warning user
             val genericFa = Locale.Builder().setLanguage("fa").build()
             val genericRes = runCatching { engine.isLanguageAvailable(genericFa) }
                 .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
             if (genericRes == TextToSpeech.LANG_MISSING_DATA || genericRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                onNotice?.invoke("برای پخش خوشامدگویی فارسی، بسته زبان فارسی را در تنظیمات گفتار اندروید نصب کنید")
+                onNotice?.invoke("موتور صوتی فارسی آماده نشد")
                 return
             }
-            configureFemaleFlightAttendantVoice(engine, genericFa)
+            configureFemaleSystemVoice(engine, genericFa)
         } else {
-            configureFemaleFlightAttendantVoice(engine, persianLocale)
+            configureFemaleSystemVoice(engine, persianLocale)
         }
 
-        // Play warm airplane two-tone cabin chime (G5 -> E5)
-        withContext(Dispatchers.IO) {
-            playCabinChime()
-        }
-        delay(220L)
+        withContext(Dispatchers.IO) { playCabinChime() }
+        delay(200L)
 
         runCatching {
             engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "peugeot405_cabin_welcome")
         }
     }
 
-    private suspend fun ensureTtsReady(): TextToSpeech? {
-        if (isInitialized && tts != null) return tts
+    private suspend fun ensureSystemTtsReady(): TextToSpeech? {
+        if (systemTtsReady && systemTts != null) return systemTts
         return suspendCancellableCoroutine { cont ->
             var localTts: TextToSpeech? = null
             localTts = TextToSpeech(context.applicationContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    tts = localTts
-                    isInitialized = true
+                    systemTts = localTts
+                    systemTtsReady = true
                     if (cont.isActive) cont.resume(localTts)
                 } else {
                     if (cont.isActive) cont.resume(null)
                 }
             }
-            cont.invokeOnCancellation {
-                // Keep instance managed by shutdown()
-            }
         }
     }
 
-    private fun configureFemaleFlightAttendantVoice(engine: TextToSpeech, targetLocale: Locale) {
+    private fun configureFemaleSystemVoice(engine: TextToSpeech, targetLocale: Locale) {
         val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         runCatching { engine.setAudioAttributes(attributes) }
@@ -106,7 +258,7 @@ class CabinAnnouncementManager(private val context: Context) {
         val persianVoices = voices.filter { it.locale.language.equals("fa", ignoreCase = true) }
 
         val selectedFemaleVoice: Voice? = persianVoices
-            .sortedByDescending { voice -> scoreFemaleVoice(voice) }
+            .sortedByDescending { scoreFemaleVoice(it) }
             .firstOrNull { scoreFemaleVoice(it) > 0 }
             ?: persianVoices.firstOrNull()
 
@@ -118,32 +270,20 @@ class CabinAnnouncementManager(private val context: Context) {
             }
         }
 
-        // Calm, warm, poised airline cabin announcement cadence
-        engine.setSpeechRate(0.87f)
-        engine.setPitch(if (foundExplicitFemale) 1.03f else 1.12f)
+        engine.setSpeechRate(1.08f)
+        engine.setPitch(if (foundExplicitFemale) 1.04f else 1.14f)
     }
 
     private fun scoreFemaleVoice(voice: Voice): Int {
         val name = voice.name.lowercase(Locale.ROOT)
         val features = voice.features?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
         var score = 0
-
-        val explicitlyFemale = name.contains("female") ||
-            name.contains("woman") ||
-            name.contains("girl") ||
-            name.contains("fa-ir-x-fam") ||
-            name.contains("fa-ir-x-fah") ||
-            name.contains("fa-ir-x-fae") ||
-            name.contains("-f-") ||
-            name.endsWith("_f") ||
-            features.contains("female")
-
+        val explicitlyFemale = name.contains("female") || name.contains("woman") ||
+            name.contains("fa-ir-x-fah") || name.contains("fa-ir-x-fae") ||
+            name.contains("-f-") || name.endsWith("_f") || features.contains("female")
         val explicitlyMale = (!name.contains("female") && name.contains("male")) ||
-            name.contains("man") ||
-            name.contains("-m-") ||
-            name.endsWith("_m") ||
-            features.contains("male") && !features.contains("female")
-
+            name.contains("man") || name.contains("-m-") || name.endsWith("_m") ||
+            (features.contains("male") && !features.contains("female"))
         if (explicitlyFemale) score += 20
         if (explicitlyMale) score -= 20
         if (!voice.isNetworkConnectionRequired) score += 3
@@ -155,33 +295,33 @@ class CabinAnnouncementManager(private val context: Context) {
         val hour = calendar.get(Calendar.HOUR_OF_DAY)
         val minute = calendar.get(Calendar.MINUTE)
         val timeText = if (minute == 0) {
-            "ساعت ${persianNumberToWords(hour)}"
+            "ساعتِ ${persianNumberToWords(hour)}"
         } else {
-            "ساعت ${persianNumberToWords(hour)} و ${persianNumberToWords(minute)} دقیقه"
+            "ساعتِ ${persianNumberToWords(hour)} و ${persianNumberToWords(minute)} دقیقه"
         }
 
         val weatherText = if (weather.status == WeatherStatus.READY && weather.temperatureC != null) {
             val roundedTemp = weather.temperatureC.roundToInt()
             val tempSpoken = if (roundedTemp < 0) {
-                "منفی ${persianNumberToWords(-roundedTemp)}"
+                "منفیِ ${persianNumberToWords(-roundedTemp)}"
             } else {
                 persianNumberToWords(roundedTemp)
             }
-            "وضعیت جوی ${weather.condition.spokenFor(weather.isDay)} و دمای هوا $tempSpoken درجه سانتی‌گراد می‌باشد."
+            "وضعیتِ جوی، ${weather.condition.spokenFor(weather.isDay)}، دمای هوا $tempSpoken درجه."
         } else {
             ""
         }
 
         return buildString {
-            append("مسافرین محترم خودرو پژو چهارصد و پنج. ")
-            append("هم‌اکنون ")
+            // Spaced 'چهارصد و پنج' maps cleanly to espeak-ng's Persian dictionary entry for 'چهارصد'
+            append("مسافِرینِ محترمِ خودروی پِژو چهارصد و پنج. ")
             append(timeText)
-            append(" است. ")
+            append(". ")
             if (weatherText.isNotEmpty()) {
                 append(weatherText)
                 append(' ')
             }
-            append("سفر خوبی داشته باشید.")
+            append("سفرِ خوبی داشته باشید.")
         }
     }
 
@@ -214,7 +354,7 @@ class CabinAnnouncementManager(private val context: Context) {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
@@ -237,16 +377,37 @@ class CabinAnnouncementManager(private val context: Context) {
         }
     }
 
+    private fun stopActiveTrack() {
+        val track = activeTrack ?: return
+        activeTrack = null
+        runCatching { track.stop() }
+        runCatching { track.release() }
+    }
+
     fun shutdown() {
+        stopActiveTrack()
+        runCatching { embeddedTts?.release() }
+        embeddedTts = null
         runCatching {
-            tts?.stop()
-            tts?.shutdown()
+            systemTts?.stop()
+            systemTts?.shutdown()
         }
-        tts = null
-        isInitialized = false
+        systemTts = null
+        systemTtsReady = false
     }
 
     companion object {
+        private const val TAG = "CabinAnnouncement"
+        private const val ASSET_TTS_ROOT = "tts"
+        private const val LEGACY_MODEL_STORAGE_DIR = "shetab_tts_v1"
+        private const val MODEL_STORAGE_DIR = "shetab_tts_v2"
+        private const val READY_MARKER_NAME = ".ready_v2"
+        private const val MODEL_FILE_NAME = "khadijah_model.onnx"
+        private const val VOCODER_FILE_NAME = "vocos-22khz-univ.onnx"
+        private const val TOKENS_FILE_NAME = "tokens.txt"
+        private const val ESPEAK_DIR_NAME = "espeak-ng-data"
+        private const val EMBEDDED_SPEECH_SPEED = 1.15f
+
         private val ONES = arrayOf(
             "صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه",
             "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"

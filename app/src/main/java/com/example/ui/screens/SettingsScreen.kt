@@ -224,7 +224,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 ToggleSettingRow(
                     title = "پخش پیام مهماندار در شروع لانچر",
-                    subtitle = "اعلام ساعت و وضعیت آب و هوا با صدای زن فارسی هنگام اجرای لانچر",
+                    subtitle = "موتور صوتی فارسی داخلی و کاملاً آفلاین (صدای زن خدیجه - Matcha) بدون نیاز به نصب بسته زبان",
                     checked = settings.welcomeVoiceEnabled,
                     onCheckedChange = onToggleWelcomeVoice,
                     testTag = "welcome_voice_switch"
