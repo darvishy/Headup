@@ -1,3 +1,24 @@
 <resources>
     <string name="app_name">شتاب لانچر</string>
+    <string name="settings_about_developer_title">درباره توسعه‌دهنده</string>
+    <string name="developer_name_label">توسعه‌دهنده</string>
+    <string name="developer_name">حافظ درویشی</string>
+    <string name="developer_email_label">ایمیل ارتباطی</string>
+    <string name="developer_email">hafezd7@gmail.com</string>
+    <string name="developer_email_copied">ایمیل توسعه‌دهنده کپی شد</string>
+    <string name="developer_email_copy_desc">کپی ایمیل توسعه‌دهنده</string>
+    <string name="copyright_notice_title">حقوق مادی و معنوی و شرایط استفاده</string>
+    <string name="copyright_notice_body">تمامی حقوق مادی و معنوی این نرم‌افزار متعلق به توسعه‌دهنده (حافظ درویشی) بوده و کاملاً محفوظ است. استفاده از این برنامه تنها از طریق خرید قانونی نسخه اصلی مجاز است و هرگونه کپی‌برداری، انتشار، فروش مجدد یا استفاده بدون مجوز شرعاً حرام و قانوناً غیرمجاز است.</string>
+    <string name="wizard_step_welcome_title">خوش آمدید به شتاب لانچر</string>
+    <string name="wizard_step_welcome_subtitle">ظاهر، جهت نمایش صفحه و تنظیمات اولیه مانیتور خودروی خود را انتخاب کنید.</string>
+    <string name="wizard_step_vehicle_title">انتخاب خودرو و رنگ بدنه</string>
+    <string name="wizard_step_vehicle_subtitle">مدل خودرو، رنگ بدنه و نحوه عملکرد چراغ‌های ویجت سرعت را تنظیم کنید.</string>
+    <string name="wizard_step_voice_title">موقعیت‌یاب و هشدار صوتی</string>
+    <string name="wizard_step_voice_subtitle">دسترسی GPS برای سرعت‌سنج زنده و بسته صدای فارسی را فعال کنید.</string>
+    <string name="wizard_step_legal_title">توسعه‌دهنده و حقوق اثر</string>
+    <string name="wizard_step_legal_subtitle">لطفاً پیش از ورود به برنامه، اطلاعیه حقوق مادی و معنوی را مطالعه و تأیید کنید.</string>
+    <string name="wizard_next">مرحله بعد</string>
+    <string name="wizard_prev">مرحله قبل</string>
+    <string name="wizard_finish">تأیید و ورود به لانچر</string>
+    <string name="settings_reopen_wizard">اجرای مجدد راهنمای راه‌اندازی</string>
 </resources>

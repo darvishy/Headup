@@ -143,6 +143,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     )
     val selectedVehicle: StateFlow<com.example.data.VehicleModel> = _selectedVehicle.asStateFlow()
 
+    private val _selectedVehicleColor = MutableStateFlow(
+        com.example.data.VehicleColor.fromName(
+            speedAlertPrefs.getString("selected_vehicle_color", com.example.data.VehicleColor.SILVER.name)
+        )
+    )
+    val selectedVehicleColor: StateFlow<com.example.data.VehicleColor> = _selectedVehicleColor.asStateFlow()
+
+    private val _appIconShape = MutableStateFlow(
+        com.example.data.AppIconShape.fromName(
+            speedAlertPrefs.getString("app_icon_shape", com.example.data.AppIconShape.ROUNDED_SQUARE.name)
+        )
+    )
+    val appIconShape: StateFlow<com.example.data.AppIconShape> = _appIconShape.asStateFlow()
+
+    private val _appIconSizeDp = MutableStateFlow(
+        speedAlertPrefs.getInt("app_icon_size_dp", 52).coerceIn(32, 88)
+    )
+    val appIconSizeDp: StateFlow<Int> = _appIconSizeDp.asStateFlow()
+
+    private val _installedIconPacks = MutableStateFlow<List<com.example.system.InstalledIconPack>>(emptyList())
+    val installedIconPacks: StateFlow<List<com.example.system.InstalledIconPack>> = _installedIconPacks.asStateFlow()
+
+    private val _selectedIconPackPackage = MutableStateFlow(
+        speedAlertPrefs.getString("selected_icon_pack_package", null)?.takeIf { it.isNotBlank() }
+    )
+    val selectedIconPackPackage: StateFlow<String?> = _selectedIconPackPackage.asStateFlow()
+
+    private val _isSetupWizardCompleted = MutableStateFlow(
+        speedAlertPrefs.getBoolean("setup_wizard_completed", false)
+    )
+    val isSetupWizardCompleted: StateFlow<Boolean> = _isSetupWizardCompleted.asStateFlow()
+
     private val hasPlayedWelcome = AtomicBoolean(false)
     private var lastWeatherCoords: Pair<Double, Double>? = null
 
@@ -247,6 +279,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.ensureDefaultsSeeded()
         }
+        refreshIconPacks()
         refreshInstalledApps()
         startClockLoop()
         startTelemetryLoop()
@@ -254,7 +287,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         observeCustomWallpaper()
         refreshPersianVoiceStatus()
         startSpeedAlertLoop()
-        triggerFirstStartWelcomeAnnouncement()
+        if (_isSetupWizardCompleted.value) {
+            triggerFirstStartWelcomeAnnouncement()
+        }
     }
 
     private fun startSpeedAlertLoop() {
@@ -360,6 +395,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun setSelectedVehicleColor(color: com.example.data.VehicleColor) {
+        _selectedVehicleColor.value = color
+        speedAlertPrefs.edit().putString("selected_vehicle_color", color.name).apply()
+        _snackbarEvents.tryEmit(
+            SnackbarEvent.Message("رنگ خودرو به «${color.labelFa}» تغییر کرد")
+        )
+    }
+
     fun testSpeedAlert(thresholdKmh: Int) {
         val rule = com.example.system.SpeedAlertMonitor.ruleFor(thresholdKmh) ?: return
         viewModelScope.launch {
@@ -388,15 +431,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun openGoogleTtsStore() {
-        val opened = cabinAnnouncer.openGoogleTtsStore()
-        if (!opened) {
-            _snackbarEvents.tryEmit(
-                SnackbarEvent.Message("مرورگر یا گوگل پلی روی دستگاه پیدا نشد")
-            )
-        }
-    }
-
     fun openTtsSettings() {
         val opened = cabinAnnouncer.openTtsSettings()
         if (!opened) {
@@ -404,12 +438,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 SnackbarEvent.Message("امکان باز کردن تنظیمات گفتار اندروید نبود")
             )
         }
-    }
-
-    fun notifyTtsLinkCopied() {
-        _snackbarEvents.tryEmit(
-            SnackbarEvent.Message("لینک دانلود بسته گفتار فارسی کپی شد")
-        )
     }
 
     override fun onCleared() {
@@ -464,10 +492,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }.getOrNull()
     }
 
+    fun refreshIconPacks() {
+        viewModelScope.launch {
+            val packs = withContext(Dispatchers.IO) {
+                appScanner.iconPackManager.discoverIconPacks()
+            }
+            _installedIconPacks.value = packs
+            val active = _selectedIconPackPackage.value
+            if (!active.isNullOrBlank() && packs.none { it.packageName == active }) {
+                speedAlertPrefs.edit().remove("selected_icon_pack_package").apply()
+                _selectedIconPackPackage.value = null
+                appScanner.clearIconCache()
+                refreshInstalledApps()
+            }
+        }
+    }
+
+    fun selectIconPack(packageName: String?) {
+        val cleanPkg = packageName?.takeIf { it.isNotBlank() }
+        if (cleanPkg != null && _installedIconPacks.value.none { it.packageName == cleanPkg }) {
+            _snackbarEvents.tryEmit(SnackbarEvent.Message("این آیکن پک روی دستگاه پیدا نشد"))
+            return
+        }
+        val previous = _selectedIconPackPackage.value
+        if (previous == cleanPkg) return
+        speedAlertPrefs.edit().apply {
+            if (cleanPkg == null) remove("selected_icon_pack_package")
+            else putString("selected_icon_pack_package", cleanPkg)
+        }.apply()
+        _selectedIconPackPackage.value = cleanPkg
+        appScanner.clearIconCache()
+        refreshInstalledApps()
+        val label = cleanPkg?.let { pkg ->
+            _installedIconPacks.value.firstOrNull { it.packageName == pkg }?.label
+        }
+        val msg = if (label != null) "آیکن پک «$label» فعال شد" else "آیکن‌های پیش‌فرض سیستم فعال شد"
+        _snackbarEvents.tryEmit(SnackbarEvent.Message(msg))
+    }
+
     fun refreshInstalledApps() {
         viewModelScope.launch {
             _isLoadingApps.value = true
-            val list = appScanner.loadInstalledApps()
+            val list = appScanner.loadInstalledApps(_selectedIconPackPackage.value)
             _rawInstalledApps.value = list
             _isLoadingApps.value = false
         }
@@ -707,7 +773,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setPerformanceMode(enabled: Boolean) = updateSettings { it.copy(performanceMode = enabled) }
     fun setUse24HourClock(enabled: Boolean) = updateSettings { it.copy(use24HourClock = enabled) }
     fun setShowSeconds(enabled: Boolean) = updateSettings { it.copy(showSeconds = enabled) }
-    fun setDrawerColumns(columns: Int) = updateSettings { it.copy(drawerColumns = columns.coerceIn(3, 5)) }
+    fun setDrawerColumns(columns: Int) = updateSettings { it.copy(drawerColumns = columns.coerceIn(3, 7)) }
     fun setGlassOpacity(percent: Int) = updateSettings { it.copy(glassOpacityPercent = percent.coerceIn(45, 96)) }
     fun setOrientationMode(mode: OrientationMode) = updateSettings { it.copy(orientationMode = mode.name) }
     fun cycleOrientationMode() {
@@ -733,6 +799,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             HeadlightMode.OFF -> "خاموش"
         }
         _snackbarEvents.tryEmit(SnackbarEvent.Message("چراغ ویجت خودرو: $detail"))
+    }
+
+    fun setAppIconShape(shape: com.example.data.AppIconShape) {
+        speedAlertPrefs.edit().putString("app_icon_shape", shape.name).apply()
+        _appIconShape.value = shape
+        _snackbarEvents.tryEmit(SnackbarEvent.Message("شکل آیکون برنامه‌ها: ${shape.labelFa}"))
+    }
+
+    fun setAppIconSizeDp(sizeDp: Int) {
+        val clamped = sizeDp.coerceIn(32, 88)
+        speedAlertPrefs.edit().putInt("app_icon_size_dp", clamped).apply()
+        _appIconSizeDp.value = clamped
+    }
+
+    fun completeSetupWizard() {
+        speedAlertPrefs.edit().putBoolean("setup_wizard_completed", true).apply()
+        _isSetupWizardCompleted.value = true
+        triggerFirstStartWelcomeAnnouncement()
+    }
+
+    fun reopenSetupWizard() {
+        _isSetupWizardCompleted.value = false
     }
 
     private fun updateSettings(transform: (LauncherSettingsEntity) -> LauncherSettingsEntity) {

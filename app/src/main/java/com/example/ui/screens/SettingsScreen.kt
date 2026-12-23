@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -27,17 +33,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -68,28 +77,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
+import com.example.R
 import com.example.data.AccentPalette
+import com.example.data.AppIconShape
 import com.example.data.HeadlightMode
 import com.example.data.LauncherSettingsEntity
 import com.example.data.OrientationMode
 import com.example.data.ThemeMode
+import com.example.data.VehicleColor
 import com.example.data.VehicleLightingState
 import com.example.data.VehicleModel
 import com.example.data.WallpaperOption
-import com.example.system.CabinAnnouncementManager
+import com.example.system.InstalledIconPack
 import com.example.system.PersianVoiceStatus
+import com.example.ui.components.rememberPaintedVehicleBitmap
 import com.example.ui.theme.AmberPrimaryDark
 import com.example.ui.theme.CyanPrimaryDark
 import com.example.ui.theme.EmeraldPrimaryDark
@@ -102,6 +118,11 @@ fun SettingsScreen(
     settings: LauncherSettingsEntity,
     vehicleLighting: VehicleLightingState,
     selectedVehicle: VehicleModel,
+    selectedVehicleColor: VehicleColor,
+    selectedIconShape: AppIconShape = AppIconShape.ROUNDED_SQUARE,
+    selectedIconSizeDp: Int = 52,
+    installedIconPacks: List<InstalledIconPack> = emptyList(),
+    selectedIconPackPackage: String? = null,
     persianVoiceStatus: PersianVoiceStatus,
     speedAlertsEnabled: Boolean,
     bottomContentPadding: Dp,
@@ -112,6 +133,11 @@ fun SettingsScreen(
     onSelectOrientationMode: (OrientationMode) -> Unit,
     onSelectHeadlightMode: (HeadlightMode) -> Unit,
     onSelectVehicle: (VehicleModel) -> Unit,
+    onSelectVehicleColor: (VehicleColor) -> Unit,
+    onSelectIconShape: (AppIconShape) -> Unit = {},
+    onChangeIconSizeDp: (Int) -> Unit = {},
+    onSelectIconPack: (String?) -> Unit = {},
+    onRefreshIconPacks: () -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectAccent: (AccentPalette) -> Unit,
     onSelectWallpaper: (WallpaperOption) -> Unit,
@@ -123,20 +149,20 @@ fun SettingsScreen(
     onTestSpeedAlert: (Int) -> Unit,
     onRefreshPersianVoiceStatus: () -> Unit,
     onInstallPersianVoice: () -> Unit,
-    onOpenGoogleTtsStore: () -> Unit,
     onOpenTtsSettings: () -> Unit,
-    onCopyTtsLink: () -> Unit,
     onToggle24HourClock: (Boolean) -> Unit,
     onToggleShowSeconds: (Boolean) -> Unit,
     onChangeDrawerColumns: (Int) -> Unit,
     onChangeGlassOpacity: (Int) -> Unit,
     onResetDashboard: () -> Unit,
+    onReopenSetupWizard: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     var showResetDialog by remember { mutableStateOf(false) }
     val glassAlpha = (settings.glassOpacityPercent / 100f).coerceIn(0.68f, 0.96f)
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -282,17 +308,34 @@ fun SettingsScreen(
                                         .height(84.dp)
                                         .background(Color(0xFF060A12))
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = car.lightsOnDrawableRes),
-                                        contentDescription = car.displayNameFa,
-                                        contentScale = ContentScale.Crop,
-                                        alignment = Alignment.BottomCenter,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                scaleX = if (car.mirrorHorizontally) -1.0f else 1.0f
-                                            }
+                                    val paintedThumb = rememberPaintedVehicleBitmap(
+                                        resId = car.lightsOnDrawableRes,
+                                        color = selectedVehicleColor,
+                                        thumbnail = true
                                     )
+                                    val thumbModifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = if (car.mirrorHorizontally) -1.0f else 1.0f
+                                        }
+                                    val thumbCd = "${car.displayNameFa} رنگ ${selectedVehicleColor.labelFa}"
+                                    if (paintedThumb != null) {
+                                        Image(
+                                            bitmap = paintedThumb,
+                                            contentDescription = thumbCd,
+                                            contentScale = ContentScale.Crop,
+                                            alignment = Alignment.BottomCenter,
+                                            modifier = thumbModifier
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = car.lightsOnDrawableRes),
+                                            contentDescription = thumbCd,
+                                            contentScale = ContentScale.Crop,
+                                            alignment = Alignment.BottomCenter,
+                                            modifier = thumbModifier
+                                        )
+                                    }
                                     if (isSelected) {
                                         Box(
                                             modifier = Modifier
@@ -335,6 +378,92 @@ fun SettingsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "رنگ بدنه خودرو",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${selectedVehicle.brand.labelFa} • ${selectedVehicleColor.labelFa}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    VehicleColor.entries.forEach { colorOption ->
+                        val isColorSelected = colorOption == selectedVehicleColor
+                        Surface(
+                            onClick = { onSelectVehicleColor(colorOption) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isColorSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                width = if (isColorSelected) 1.8.dp else 1.dp,
+                                color = if (isColorSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("vehicle_color_${colorOption.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(colorOption.swatchHex))
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = Color(colorOption.borderHex),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isColorSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "رنگ انتخاب شده",
+                                            tint = if (colorOption == VehicleColor.BLACK) Color.White else Color(0xFF0A1220),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = colorOption.labelFa,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isColorSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isColorSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -482,15 +611,6 @@ fun SettingsScreen(
                         Text("دانلود بسته گفتار فارسی")
                     }
                     OutlinedButton(
-                        onClick = onOpenGoogleTtsStore,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("open_google_tts_store_button")
-                    ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("گوگل پلی (گفتار گوگل)")
-                    }
-                    OutlinedButton(
                         onClick = onOpenTtsSettings,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("open_tts_settings_button")
@@ -500,56 +620,9 @@ fun SettingsScreen(
                         Text("تنظیمات گفتار اندروید")
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenGoogleTtsStore)
-                        .testTag("tts_download_link_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "لینک دانلود موتور گفتار گوگل (برای نصب صدای فارسی):",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(
-                                    text = CabinAnnouncementManager.GOOGLE_TTS_PLAY_WEB_URL,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onCopyTtsLink,
-                            modifier = Modifier.testTag("copy_tts_link_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "کپی لینک دانلود بسته گفتار فارسی",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "راهنما: پس از نصب «Speech Recognition & Synthesis» گوگل، وارد «تنظیمات گفتار اندروید» شوید و از بخش Install voice data زبان فارسی (Persian) را دانلود کنید.",
+                    text = "راهنما: برای فعال‌سازی خواندن فارسی، وارد «تنظیمات گفتار اندروید» شوید و بسته صدای فارسی (Persian) را دانلود یا فعال کنید.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -693,6 +766,295 @@ fun SettingsScreen(
             }
         }
 
+        // App Icon Shape Selector (all common launcher icon shapes)
+        item {
+            SettingsCard(glassAlpha = glassAlpha) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SectionTitle(Icons.Rounded.Apps, "شکل، اندازه و چیدمان آیکون‌ها")
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = selectedIconShape.labelFa,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "قالب آیکون برنامه‌ها در لیست برنامه‌ها، نوار پایین و ویجت میانبرها به‌صورت زنده تغییر می‌کند",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(AppIconShape.entries, key = { it.name }) { option ->
+                        val isSelected = option == selectedIconShape
+                        val shape = option.toShape()
+                        Surface(
+                            onClick = { onSelectIconShape(option) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .width(84.dp)
+                                .testTag("icon_shape_${option.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(shape)
+                                        .background(
+                                            if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                                            }
+                                        )
+                                        .border(
+                                            width = if (isSelected) 0.dp else 1.5.dp,
+                                            color = if (isSelected) Color.Transparent else MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                            shape = shape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = option.labelFa,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Apps,
+                                            contentDescription = option.labelFa,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = option.labelFa,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                // Icon Size Slider + Quick Presets + Live Preview
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "اندازه آیکون برنامه‌ها: $selectedIconSizeDp dp",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "پیش‌نمایش زنده با قالب «${selectedIconShape.labelFa}»",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        modifier = Modifier.size(92.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(selectedIconSizeDp.dp.coerceIn(32.dp, 88.dp))
+                                .clip(selectedIconShape.toShape())
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .border(1.5.dp, MaterialTheme.colorScheme.primary, selectedIconShape.toShape()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = "پیش‌نمایش اندازه آیکون",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size((selectedIconSizeDp * 0.48f).dp.coerceIn(16.dp, 40.dp))
+                            )
+                        }
+                    }
+                }
+                Slider(
+                    value = selectedIconSizeDp.toFloat().coerceIn(32f, 88f),
+                    onValueChange = { onChangeIconSizeDp(it.roundToInt()) },
+                    valueRange = 32f..88f,
+                    modifier = Modifier.testTag("icon_size_slider")
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        36 to "کوچک",
+                        52 to "متوسط",
+                        68 to "بزرگ",
+                        84 to "خیلی بزرگ"
+                    ).forEach { (sizeVal, label) ->
+                        FilterChip(
+                            selected = selectedIconSizeDp in (sizeVal - 4)..(sizeVal + 4),
+                            onClick = { onChangeIconSizeDp(sizeVal) },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("icon_size_preset_$sizeVal")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Expanded Column Count Selector (3..7 columns)
+                Text(
+                    text = "تعداد ستون لیست برنامه‌ها: ${settings.drawerColumns} ستون",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(3, 4, 5, 6, 7).forEach { count ->
+                        FilterChip(
+                            selected = settings.drawerColumns == count,
+                            onClick = { onChangeDrawerColumns(count) },
+                            label = { Text("$count ستون") },
+                            modifier = Modifier.testTag("drawer_columns_$count")
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                )
+                Spacer(Modifier.height(12.dp))
+
+                // Third-Party Installed Icon Packs Picker
+                val activePackLabel = selectedIconPackPackage?.let { pkg ->
+                    installedIconPacks.firstOrNull { it.packageName == pkg }?.label
+                } ?: "پیش‌فرض سیستم"
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "پک آیکن (آیکن پک‌های ثالث)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "پک فعال: $activePackLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefreshIconPacks,
+                        modifier = Modifier.testTag("refresh_icon_packs_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "جستجوی مجدد آیکن پک‌های نصب‌شده",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    item(key = "default_icon_pack") {
+                        val isSelected = selectedIconPackPackage.isNullOrBlank()
+                        IconPackChoiceCard(
+                            label = "پیش‌فرض سیستم",
+                            previewBitmap = null,
+                            iconShape = selectedIconShape,
+                            selected = isSelected,
+                            testTag = "icon_pack_default",
+                            onClick = { onSelectIconPack(null) }
+                        )
+                    }
+                    items(installedIconPacks, key = { it.packageName }) { pack ->
+                        IconPackChoiceCard(
+                            label = pack.label,
+                            previewBitmap = pack.previewIcon,
+                            iconShape = selectedIconShape,
+                            selected = selectedIconPackPackage == pack.packageName,
+                            testTag = "icon_pack_${pack.packageName}",
+                            onClick = { onSelectIconPack(pack.packageName) }
+                        )
+                    }
+                }
+                if (installedIconPacks.isEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("icon_packs_empty_hint")
+                    ) {
+                        Text(
+                            text = "هنوز آیکن پک ثالثی روی دستگاه نصب نیست. پس از نصب هر آیکن پک سازگار با لانچرهای اندروید (Nova / ADW / Apex / Lawnchair)، دکمه بروزرسانی بالا را بزنید تا اینجا نمایش داده شود.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Wallpaper Gallery + Photo Picker
         item {
             SettingsCard(glassAlpha = glassAlpha) {
@@ -793,22 +1155,6 @@ fun SettingsScreen(
                     checked = settings.showSeconds,
                     onCheckedChange = onToggleShowSeconds
                 )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "تعداد ستون لیست برنامه‌ها",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(3, 4, 5).forEach { count ->
-                        FilterChip(
-                            selected = settings.drawerColumns == count,
-                            onClick = { onChangeDrawerColumns(count) },
-                            label = { Text("$count ستون") }
-                        )
-                    }
-                }
             }
         }
 
@@ -844,6 +1190,166 @@ fun SettingsScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("بازنشانی")
                     }
+                }
+            }
+        }
+
+        // About Developer
+        item {
+            val developerName = stringResource(R.string.developer_name)
+            val developerEmail = stringResource(R.string.developer_email)
+            val emailCopiedMsg = stringResource(R.string.developer_email_copied)
+
+            SettingsCard(glassAlpha = glassAlpha) {
+                SectionTitle(Icons.Rounded.Person, stringResource(R.string.settings_about_developer_title))
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.developer_name_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = developerName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("developer_name_text")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            runCatching {
+                                val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                    data = Uri.parse("mailto:$developerEmail")
+                                }
+                                context.startActivity(mailIntent)
+                            }
+                        }
+                        .testTag("developer_email_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Email,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.developer_email_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = developerEmail,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("developer_email_text")
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("developer_email", developerEmail))
+                                Toast.makeText(context, emailCopiedMsg, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.testTag("copy_developer_email_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = stringResource(R.string.developer_email_copy_desc),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AmberPrimaryDark.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, AmberPrimaryDark.copy(alpha = 0.50f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_copyright_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Gavel,
+                                contentDescription = null,
+                                tint = AmberPrimaryDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.copyright_notice_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberPrimaryDark
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.copyright_notice_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onReopenSetupWizard,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("reopen_setup_wizard_button")
+                ) {
+                    Text(stringResource(R.string.settings_reopen_wizard))
                 }
             }
         }
@@ -943,3 +1449,99 @@ private fun ToggleSettingRow(
         )
     }
 }
+
+@Composable
+private fun IconPackChoiceCard(
+    label: String,
+    previewBitmap: android.graphics.Bitmap?,
+    iconShape: AppIconShape,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val shape = remember(iconShape) { iconShape.toShape() }
+    val imageBitmap = remember(previewBitmap) { previewBitmap?.asImageBitmap() }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        },
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            }
+        ),
+        modifier = Modifier
+            .width(104.dp)
+            .testTag(testTag)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (imageBitmap != null) {
+                        Image(
+                            bitmap = imageBitmap,
+                            contentDescription = label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Apps,
+                            contentDescription = label,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

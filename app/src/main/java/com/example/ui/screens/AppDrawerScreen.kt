@@ -8,10 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,7 +61,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.AppFilter
+import com.example.data.AppIconShape
 import com.example.data.AppSort
 import com.example.data.InstalledApp
 import com.example.ui.theme.StatusWarning
@@ -73,6 +77,8 @@ fun AppDrawerScreen(
     activeFilter: AppFilter,
     activeSort: AppSort,
     columns: Int,
+    iconShape: AppIconShape = AppIconShape.ROUNDED_SQUARE,
+    iconSizeDp: Int = 52,
     glassAlpha: Float,
     bottomContentPadding: Dp,
     onBack: () -> Unit,
@@ -228,88 +234,23 @@ fun AppDrawerScreen(
                 }
             }
             else -> {
+                val safeColumns = columns.coerceIn(3, 7)
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns.coerceIn(3, 5)),
+                    columns = GridCells.Fixed(safeColumns),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 6) 7.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (safeColumns >= 6) 8.dp else 12.dp)
                 ) {
                     items(apps, key = { it.uniqueKey }) { app ->
-                        val bmp = remember(app.icon) { app.icon?.asImageBitmap() }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = (glassAlpha * 0.88f).coerceIn(0.45f, 0.92f)),
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (app.isPinned) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = { onLaunchApp(app) },
-                                    onLongClick = { selectedAppForMenu = app }
-                                )
-                                .testTag("drawer_app_${app.packageName}")
-                        ) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                if (app.isPinned || app.isFavorite) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp)
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(if (app.isPinned) MaterialTheme.colorScheme.primary else StatusWarning)
-                                    )
-                                }
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 14.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    if (bmp != null) {
-                                        Image(
-                                            bitmap = bmp,
-                                            contentDescription = app.label,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .size(50.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(50.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = app.label.take(1),
-                                                style = MaterialTheme.typography.titleLarge,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = app.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
+                        AppDrawerItemCard(
+                            app = app,
+                            iconShape = iconShape,
+                            iconSizeDp = iconSizeDp,
+                            glassAlpha = glassAlpha,
+                            onClick = { onLaunchApp(app) },
+                            onLongClick = { selectedAppForMenu = app }
+                        )
                     }
                 }
             }
@@ -399,6 +340,100 @@ private fun AppMenuActionRow(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppDrawerItemCard(
+    app: InstalledApp,
+    iconShape: AppIconShape,
+    iconSizeDp: Int,
+    glassAlpha: Float,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val bmp = remember(app.icon) { app.icon?.asImageBitmap() }
+    val resolvedShape = remember(iconShape) { iconShape.toShape() }
+    val verticalPad = (iconSizeDp * 0.16f).coerceIn(6f, 16f).dp
+    val labelGap = (iconSizeDp * 0.12f).coerceIn(4f, 10f).dp
+    val labelFontSize = (iconSizeDp * 0.21f).coerceIn(10f, 14f).sp
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = (glassAlpha * 0.88f).coerceIn(0.45f, 0.92f)),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (app.isPinned) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("drawer_app_${app.packageName}")
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val clampedIconSize = iconSizeDp.dp.coerceIn(
+                minimumValue = 28.dp,
+                maximumValue = (maxWidth - 12.dp).coerceAtLeast(28.dp)
+            )
+            if (app.isPinned || app.isFavorite) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (app.isPinned) MaterialTheme.colorScheme.primary else StatusWarning)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = verticalPad),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(clampedIconSize)
+                        .clip(resolvedShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), resolvedShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = app.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = app.label.take(1),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(labelGap))
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = labelFontSize),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

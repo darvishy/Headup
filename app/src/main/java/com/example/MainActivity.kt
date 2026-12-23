@@ -14,8 +14,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,6 +61,7 @@ import com.example.ui.components.WidgetGallerySheet
 import com.example.ui.screens.AppDrawerScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SetupWizardScreen
 import com.example.ui.theme.ShetabLauncherTheme
 
 class MainActivity : ComponentActivity() {
@@ -72,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPersianVoiceStatus()
+        viewModel.refreshIconPacks()
     }
 
     override fun onStop() {
@@ -128,6 +133,13 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
     val tripTimers by viewModel.tripTimers.collectAsStateWithLifecycle()
     val customWallpaper by viewModel.customWallpaperBitmap.collectAsStateWithLifecycle()
     val isBoosting by viewModel.isBoosting.collectAsStateWithLifecycle()
+    val isSetupWizardCompleted by viewModel.isSetupWizardCompleted.collectAsStateWithLifecycle()
+    val selectedVehicle by viewModel.selectedVehicle.collectAsStateWithLifecycle()
+    val selectedVehicleColor by viewModel.selectedVehicleColor.collectAsStateWithLifecycle()
+    val persianVoiceStatus by viewModel.persianVoiceStatus.collectAsStateWithLifecycle()
+    val speedAlertsEnabled by viewModel.speedAlertsEnabled.collectAsStateWithLifecycle()
+    val appIconShape by viewModel.appIconShape.collectAsStateWithLifecycle()
+    val appIconSizeDp by viewModel.appIconSizeDp.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -228,7 +240,11 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
 
     val glassAlpha = settings.glassOpacityPercent / 100f
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        com.example.data.LocalAppIconShape provides appIconShape,
+        com.example.data.LocalAppIconSizeDp provides appIconSizeDp.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         WallpaperBackground(
             wallpaperOption = settings.wallpaperEnum(),
             customBitmap = customWallpaper,
@@ -255,6 +271,8 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
                         pinnedApps = pinnedApps,
                         isEditMode = isEditMode,
                         glassAlpha = glassAlpha,
+                        iconShape = appIconShape,
+                        iconSizeDp = appIconSizeDp,
                         onSelectTab = viewModel::selectTab,
                         onLaunchApp = viewModel::launchApp,
                         onOpenWidgetGallery = { viewModel.setWidgetGalleryVisible(true) },
@@ -265,6 +283,8 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
                     LauncherTabHost(
                         currentTab = currentTab,
                         bottomContentPadding = 10.dp,
+                        appIconShape = appIconShape,
+                        appIconSizeDp = appIconSizeDp,
                         viewModel = viewModel,
                         settings = settings,
                         widgets = widgets,
@@ -305,6 +325,8 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
                     LauncherTabHost(
                         currentTab = currentTab,
                         bottomContentPadding = 104.dp,
+                        appIconShape = appIconShape,
+                        appIconSizeDp = appIconSizeDp,
                         viewModel = viewModel,
                         settings = settings,
                         widgets = widgets,
@@ -343,6 +365,8 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
                         currentTab = currentTab,
                         pinnedApps = pinnedApps,
                         glassAlpha = glassAlpha,
+                        iconShape = appIconShape,
+                        iconSizeDp = appIconSizeDp,
                         onSelectTab = viewModel::selectTab,
                         onLaunchApp = viewModel::launchApp,
                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -357,6 +381,41 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
                     .padding(bottom = if (isWideMonitor) 16.dp else 94.dp, start = 16.dp, end = 16.dp)
             )
         }
+
+        AnimatedVisibility(
+            visible = !isSetupWizardCompleted,
+            enter = fadeIn(animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(280))
+        ) {
+            SetupWizardScreen(
+                settings = settings,
+                gpsTelemetry = gpsTelemetry,
+                selectedVehicle = selectedVehicle,
+                selectedVehicleColor = selectedVehicleColor,
+                persianVoiceStatus = persianVoiceStatus,
+                speedAlertsEnabled = speedAlertsEnabled,
+                onSelectOrientationMode = viewModel::setOrientationMode,
+                onSelectThemeMode = viewModel::setThemeMode,
+                onSelectAccent = viewModel::setAccentPalette,
+                onSetDefaultHome = { viewModel.appScanner.openDefaultHomeSettings() },
+                onSelectVehicle = viewModel::setSelectedVehicle,
+                onSelectVehicleColor = viewModel::setSelectedVehicleColor,
+                onSelectHeadlightMode = viewModel::setHeadlightMode,
+                onRequestLocationPermission = {
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                },
+                onToggleWelcomeVoice = viewModel::setWelcomeVoiceEnabled,
+                onToggleSpeedAlerts = viewModel::setSpeedAlertsEnabled,
+                onInstallPersianVoice = viewModel::installPersianVoicePack,
+                onComplete = viewModel::completeSetupWizard
+            )
+        }
+    }
     }
 
     if (showWidgetGallery) {
@@ -407,6 +466,8 @@ private fun ShetabLauncherRoot(viewModel: LauncherViewModel) {
 private fun LauncherTabHost(
     currentTab: LauncherTab,
     bottomContentPadding: androidx.compose.ui.unit.Dp,
+    appIconShape: com.example.data.AppIconShape,
+    appIconSizeDp: Int,
     viewModel: LauncherViewModel,
     settings: com.example.data.LauncherSettingsEntity,
     widgets: List<com.example.data.DashboardWidgetEntity>,
@@ -438,6 +499,7 @@ private fun LauncherTabHost(
         when (tab) {
             LauncherTab.DASHBOARD -> {
                 val selectedVehicle by viewModel.selectedVehicle.collectAsStateWithLifecycle()
+                val selectedVehicleColor by viewModel.selectedVehicleColor.collectAsStateWithLifecycle()
                 DashboardScreen(
                     widgets = widgets,
                     settings = settings,
@@ -446,6 +508,9 @@ private fun LauncherTabHost(
                     gpsTelemetry = gpsTelemetry,
                     vehicleLighting = vehicleLighting,
                     selectedVehicle = selectedVehicle,
+                    selectedVehicleColor = selectedVehicleColor,
+                    iconShape = appIconShape,
+                    iconSizeDp = appIconSizeDp,
                     weatherState = weatherState,
                 pinnedApps = pinnedApps,
                 tripTimers = tripTimers,
@@ -487,6 +552,8 @@ private fun LauncherTabHost(
                 activeFilter = appFilter,
                 activeSort = appSort,
                 columns = settings.drawerColumns,
+                iconShape = appIconShape,
+                iconSizeDp = appIconSizeDp,
                 glassAlpha = glassAlpha,
                 bottomContentPadding = bottomContentPadding,
                 onBack = { viewModel.selectTab(LauncherTab.DASHBOARD) },
@@ -503,11 +570,18 @@ private fun LauncherTabHost(
                 val persianVoiceStatus by viewModel.persianVoiceStatus.collectAsStateWithLifecycle()
                 val speedAlertsEnabled by viewModel.speedAlertsEnabled.collectAsStateWithLifecycle()
                 val selectedVehicle by viewModel.selectedVehicle.collectAsStateWithLifecycle()
-                val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+                val selectedVehicleColor by viewModel.selectedVehicleColor.collectAsStateWithLifecycle()
+                val installedIconPacks by viewModel.installedIconPacks.collectAsStateWithLifecycle()
+                val selectedIconPackPackage by viewModel.selectedIconPackPackage.collectAsStateWithLifecycle()
                 SettingsScreen(
                     settings = settings,
                     vehicleLighting = vehicleLighting,
                     selectedVehicle = selectedVehicle,
+                    selectedVehicleColor = selectedVehicleColor,
+                    selectedIconShape = appIconShape,
+                    selectedIconSizeDp = appIconSizeDp,
+                    installedIconPacks = installedIconPacks,
+                    selectedIconPackPackage = selectedIconPackPackage,
                     persianVoiceStatus = persianVoiceStatus,
                     speedAlertsEnabled = speedAlertsEnabled,
                     bottomContentPadding = bottomContentPadding,
@@ -521,6 +595,11 @@ private fun LauncherTabHost(
                     onSelectOrientationMode = viewModel::setOrientationMode,
                     onSelectHeadlightMode = viewModel::setHeadlightMode,
                     onSelectVehicle = viewModel::setSelectedVehicle,
+                    onSelectVehicleColor = viewModel::setSelectedVehicleColor,
+                    onSelectIconShape = viewModel::setAppIconShape,
+                    onChangeIconSizeDp = viewModel::setAppIconSizeDp,
+                    onSelectIconPack = viewModel::selectIconPack,
+                    onRefreshIconPacks = viewModel::refreshIconPacks,
                     onSelectThemeMode = viewModel::setThemeMode,
                     onSelectAccent = viewModel::setAccentPalette,
                     onSelectWallpaper = viewModel::setWallpaper,
@@ -532,21 +611,13 @@ private fun LauncherTabHost(
                     onTestSpeedAlert = viewModel::testSpeedAlert,
                     onRefreshPersianVoiceStatus = viewModel::refreshPersianVoiceStatus,
                     onInstallPersianVoice = viewModel::installPersianVoicePack,
-                    onOpenGoogleTtsStore = viewModel::openGoogleTtsStore,
                     onOpenTtsSettings = viewModel::openTtsSettings,
-                    onCopyTtsLink = {
-                        clipboardManager.setText(
-                            androidx.compose.ui.text.AnnotatedString(
-                                com.example.system.CabinAnnouncementManager.GOOGLE_TTS_PLAY_WEB_URL
-                            )
-                        )
-                        viewModel.notifyTtsLinkCopied()
-                    },
                     onToggle24HourClock = viewModel::setUse24HourClock,
                     onToggleShowSeconds = viewModel::setShowSeconds,
                     onChangeDrawerColumns = viewModel::setDrawerColumns,
                     onChangeGlassOpacity = viewModel::setGlassOpacity,
-                    onResetDashboard = viewModel::resetDashboard
+                    onResetDashboard = viewModel::resetDashboard,
+                    onReopenSetupWizard = viewModel::reopenSetupWizard
                 )
             }
         }

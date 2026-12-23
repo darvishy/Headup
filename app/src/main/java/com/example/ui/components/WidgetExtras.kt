@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -425,9 +426,17 @@ private fun QuickTile(
 @Composable
 fun FavoritesGridWidgetContent(
     apps: List<InstalledApp>,
+    iconShape: com.example.data.AppIconShape = com.example.data.AppIconShape.ROUNDED_SQUARE,
+    iconSizeDp: Int = 52,
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenAllApps: () -> Unit
 ) {
+    val resolvedShape = remember(iconShape) { iconShape.toShape() }
+    val iconSize = (iconSizeDp * 0.92f).coerceIn(28f, 80f).dp
+    val labelFontSize = androidx.compose.ui.unit.TextUnit(
+        (iconSizeDp * 0.20f).coerceIn(9.5f, 13f),
+        androidx.compose.ui.unit.TextUnitType.Sp
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -475,23 +484,22 @@ fun FavoritesGridWidgetContent(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp,
-                                contentDescription = app.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
+                        Box(
+                            modifier = Modifier
+                                .size(iconSize)
+                                .clip(resolvedShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), resolvedShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = app.label,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
                                 Text(
                                     text = app.label.take(1),
                                     style = MaterialTheme.typography.titleMedium,
@@ -502,7 +510,7 @@ fun FavoritesGridWidgetContent(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = app.label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = labelFontSize),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

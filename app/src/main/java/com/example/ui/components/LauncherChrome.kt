@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -251,6 +252,8 @@ fun FloatingBottomDock(
     currentTab: LauncherTab,
     pinnedApps: List<InstalledApp>,
     glassAlpha: Float,
+    iconShape: com.example.data.AppIconShape = com.example.data.AppIconShape.ROUNDED_SQUARE,
+    iconSizeDp: Int = 52,
     onSelectTab: (LauncherTab) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     modifier: Modifier = Modifier
@@ -310,7 +313,12 @@ fun FloatingBottomDock(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     pinnedApps.take(3).forEach { app ->
-                        DockAppShortcut(app = app, onClick = { onLaunchApp(app) })
+                        DockAppShortcut(
+                            app = app,
+                            iconShape = iconShape,
+                            iconSizeDp = iconSizeDp,
+                            onClick = { onLaunchApp(app) }
+                        )
                     }
                 }
             }
@@ -324,6 +332,8 @@ fun LandscapeSideRail(
     pinnedApps: List<InstalledApp>,
     isEditMode: Boolean,
     glassAlpha: Float,
+    iconShape: com.example.data.AppIconShape = com.example.data.AppIconShape.ROUNDED_SQUARE,
+    iconSizeDp: Int = 52,
     onSelectTab: (LauncherTab) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenWidgetGallery: () -> Unit,
@@ -449,7 +459,12 @@ fun LandscapeSideRail(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     pinnedApps.take(3).forEach { app ->
-                        DockAppShortcut(app = app, onClick = { onLaunchApp(app) })
+                        DockAppShortcut(
+                            app = app,
+                            iconShape = iconShape,
+                            iconSizeDp = iconSizeDp,
+                            onClick = { onLaunchApp(app) }
+                        )
                     }
                 }
             }
@@ -504,9 +519,13 @@ private fun DockNavItem(
 @Composable
 private fun DockAppShortcut(
     app: InstalledApp,
+    iconShape: com.example.data.AppIconShape,
+    iconSizeDp: Int,
     onClick: () -> Unit
 ) {
     val imgBitmap = remember(app.icon) { app.icon?.asImageBitmap() }
+    val resolvedShape = remember(iconShape) { iconShape.toShape() }
+    val iconSize = (iconSizeDp * 0.62f).coerceIn(22f, 46f).dp
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -515,24 +534,22 @@ private fun DockAppShortcut(
             .testTag("dock_app_${app.packageName}"),
         contentAlignment = Alignment.Center
     ) {
-        if (imgBitmap != null) {
-            Image(
-                bitmap = imgBitmap,
-                contentDescription = app.label,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
+        Box(
+            modifier = Modifier
+                .size(iconSize)
+                .clip(resolvedShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), resolvedShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (imgBitmap != null) {
+                Image(
+                    bitmap = imgBitmap,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
                 Text(
                     text = app.label.take(1),
                     style = MaterialTheme.typography.titleSmall,

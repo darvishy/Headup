@@ -68,6 +68,9 @@ fun DashboardScreen(
     gpsTelemetry: GpsTelemetry,
     vehicleLighting: VehicleLightingState,
     selectedVehicle: com.example.data.VehicleModel,
+    selectedVehicleColor: com.example.data.VehicleColor,
+    iconShape: com.example.data.AppIconShape = com.example.data.AppIconShape.ROUNDED_SQUARE,
+    iconSizeDp: Int = 52,
     weatherState: WeatherState,
     pinnedApps: List<InstalledApp>,
     tripTimers: Map<Int, TripTimerState>,
@@ -281,6 +284,7 @@ fun DashboardScreen(
                                     lightingState = vehicleLighting,
                                     headlightMode = settings.headlightModeEnum(),
                                     selectedVehicle = selectedVehicle,
+                                    selectedVehicleColor = selectedVehicleColor,
                                     performanceMode = settings.performanceMode,
                                     onCycleHeadlightMode = onCycleHeadlightMode,
                                     onRequestLocationPermission = onRequestLocationPermission,
@@ -315,6 +319,8 @@ fun DashboardScreen(
                                 )
                                 WidgetType.FAVORITES_GRID -> FavoritesGridWidgetContent(
                                     apps = pinnedApps,
+                                    iconShape = iconShape,
+                                    iconSizeDp = iconSizeDp,
                                     onLaunchApp = onLaunchApp,
                                     onOpenAllApps = onOpenAllApps
                                 )

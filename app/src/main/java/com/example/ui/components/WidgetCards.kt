@@ -98,6 +98,7 @@ import com.example.data.GpsStatus
 import com.example.data.GpsTelemetry
 import com.example.data.HeadlightMode
 import com.example.data.SystemTelemetry
+import com.example.data.VehicleColor
 import com.example.data.VehicleLightingState
 import com.example.data.VehicleModel
 import com.example.data.WeatherState
@@ -566,6 +567,7 @@ fun SpeedometerWidgetContent(
     lightingState: VehicleLightingState,
     headlightMode: HeadlightMode,
     selectedVehicle: VehicleModel,
+    selectedVehicleColor: VehicleColor,
     performanceMode: Boolean,
     onCycleHeadlightMode: () -> Unit,
     onRequestLocationPermission: () -> Unit,
@@ -671,74 +673,121 @@ fun SpeedometerWidgetContent(
         else -> "$carName • حداکثر هشدار"
     }
     val carScaleX = if (selectedVehicle.mirrorHorizontally) -1.03f else 1.03f
+    val lightsOffRes = selectedVehicle.lightsOffDrawableRes
+    val paintedLightsOn = rememberPaintedVehicleBitmap(
+        resId = selectedVehicle.lightsOnDrawableRes,
+        color = selectedVehicleColor,
+        thumbnail = false
+    )
+    val paintedLightsOff = lightsOffRes?.let { res ->
+        rememberPaintedVehicleBitmap(
+            resId = res,
+            color = selectedVehicleColor,
+            thumbnail = false
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF060A12))
     ) {
-        val lightsOffRes = selectedVehicle.lightsOffDrawableRes
         if (lightsOffRes != null) {
             // Dual pixel-matched layers (lights OFF base + lights ON overlay)
-            Image(
-                painter = painterResource(id = lightsOffRes),
-                contentDescription = if (lightsOn) {
-                    "خودرو $carName با چراغ‌های روشن"
-                } else {
-                    "خودرو $carName با چراغ‌های خاموش"
-                },
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
-                modifier = Modifier
+            val offModifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = carBobDp.dp.toPx()
+                    translationX = carShiftX.dp.toPx()
+                    rotationZ = carPitchDeg
+                    scaleX = carScaleX
+                    scaleY = 1.03f
+                }
+            val offCd = if (lightsOn) {
+                "خودرو $carName رنگ ${selectedVehicleColor.labelFa} با چراغ‌های روشن"
+            } else {
+                "خودرو $carName رنگ ${selectedVehicleColor.labelFa} با چراغ‌های خاموش"
+            }
+            if (paintedLightsOff != null) {
+                Image(
+                    bitmap = paintedLightsOff,
+                    contentDescription = offCd,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = offModifier
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = lightsOffRes),
+                    contentDescription = offCd,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = offModifier
+                )
+            }
+            if (lightsAlpha > 0.005f) {
+                val onModifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        alpha = lightsAlpha
                         translationY = carBobDp.dp.toPx()
                         translationX = carShiftX.dp.toPx()
                         rotationZ = carPitchDeg
                         scaleX = carScaleX
                         scaleY = 1.03f
                     }
-            )
-            if (lightsAlpha > 0.005f) {
-                Image(
-                    painter = painterResource(id = selectedVehicle.lightsOnDrawableRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.BottomCenter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = lightsAlpha
-                            translationY = carBobDp.dp.toPx()
-                            translationX = carShiftX.dp.toPx()
-                            rotationZ = carPitchDeg
-                            scaleX = carScaleX
-                            scaleY = 1.03f
-                        }
-                )
+                if (paintedLightsOn != null) {
+                    Image(
+                        bitmap = paintedLightsOn,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.BottomCenter,
+                        modifier = onModifier
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = selectedVehicle.lightsOnDrawableRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.BottomCenter,
+                        modifier = onModifier
+                    )
+                }
             }
         } else {
             // Single photorealistic layer with smooth dimming when vehicle small lights / ILL are OFF
-            Image(
-                painter = painterResource(id = selectedVehicle.lightsOnDrawableRes),
-                contentDescription = if (lightsOn) {
-                    "خودرو $carName با چراغ‌های روشن"
-                } else {
-                    "خودرو $carName با چراغ‌های خاموش"
-                },
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.BottomCenter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = carBobDp.dp.toPx()
-                        translationX = carShiftX.dp.toPx()
-                        rotationZ = carPitchDeg
-                        scaleX = carScaleX
-                        scaleY = 1.03f
-                        alpha = 0.62f + lightsAlpha * 0.38f
-                    }
-            )
+            val singleModifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = carBobDp.dp.toPx()
+                    translationX = carShiftX.dp.toPx()
+                    rotationZ = carPitchDeg
+                    scaleX = carScaleX
+                    scaleY = 1.03f
+                    alpha = 0.62f + lightsAlpha * 0.38f
+                }
+            val singleCd = if (lightsOn) {
+                "خودرو $carName رنگ ${selectedVehicleColor.labelFa} با چراغ‌های روشن"
+            } else {
+                "خودرو $carName رنگ ${selectedVehicleColor.labelFa} با چراغ‌های خاموش"
+            }
+            if (paintedLightsOn != null) {
+                Image(
+                    bitmap = paintedLightsOn,
+                    contentDescription = singleCd,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = singleModifier
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = selectedVehicle.lightsOnDrawableRes),
+                    contentDescription = singleCd,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = singleModifier
+                )
+            }
             if (lightsAlpha < 0.995f) {
                 // Darken the right-side headlight glare smoothly when lights are switched OFF
                 val offStrength = (1f - lightsAlpha).coerceIn(0f, 1f)
@@ -1021,6 +1070,14 @@ fun SpeedometerWidgetContent(
                 val gaugeTopPad = (maxHeight * 0.14f).coerceIn(28.dp, 46.dp)
                 val gaugeEndPad = (maxWidth * 0.04f).coerceIn(12.dp, 26.dp)
                 val speedFontSp = if (gaugeWidth < 168.dp) 28.sp else 36.sp
+
+                // Physical TOP-LEFT automaker logo badge symmetrically opposite the top-right speedometer dial
+                CarBrandLogoBadge(
+                    brand = selectedVehicle.brand,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = (maxHeight * 0.17f).coerceIn(52.dp, 62.dp), start = 14.dp)
+                )
 
                 Box(
                     modifier = Modifier

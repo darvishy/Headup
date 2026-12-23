@@ -131,8 +131,7 @@ class CabinAnnouncementManager(private val context: Context) {
         if (runCatching { context.startActivity(installIntent); true }.getOrDefault(false)) {
             return true
         }
-        if (openTtsSettings()) return true
-        return openGoogleTtsStore()
+        return openTtsSettings()
     }
 
     fun openTtsSettings(): Boolean {
@@ -148,19 +147,6 @@ class CabinAnnouncementManager(private val context: Context) {
             }
         }
         return false
-    }
-
-    fun openGoogleTtsStore(): Boolean {
-        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_TTS_MARKET_URL)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(marketIntent); true }.getOrDefault(false)) {
-            return true
-        }
-        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_TTS_PLAY_WEB_URL)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return runCatching { context.startActivity(webIntent); true }.getOrDefault(false)
     }
 
     private suspend fun ensureTtsReady(): TextToSpeech? {
@@ -431,9 +417,6 @@ class CabinAnnouncementManager(private val context: Context) {
     }
 
     companion object {
-        const val GOOGLE_TTS_MARKET_URL = "market://details?id=com.google.android.tts"
-        const val GOOGLE_TTS_PLAY_WEB_URL = "https://play.google.com/store/apps/details?id=com.google.android.tts"
-
         private val ONES = arrayOf(
             "صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه",
             "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"
