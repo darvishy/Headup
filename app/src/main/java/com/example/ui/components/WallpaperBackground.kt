@@ -63,13 +63,40 @@ fun WallpaperBackground(
                 }
             }
 
-            // Crisp readability scrim so widget text pops in both dark and daylight themes
-            val scrimColor = if (isDark) {
-                Color(0xFF04070D).copy(alpha = 0.42f)
+            // Deep cockpit atmospheric scrim with subtle luminous horizon glow so glass bevel cards pop
+            val scrimBrush = if (isDark) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF030710).copy(alpha = 0.56f),
+                        Color(0xFF040A15).copy(alpha = 0.36f),
+                        Color(0xFF02060D).copy(alpha = 0.62f)
+                    )
+                )
             } else {
-                Color(0xFFF3F6FA).copy(alpha = 0.78f)
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFF3F6FA).copy(alpha = 0.78f),
+                        Color(0xFFF3F6FA).copy(alpha = 0.72f),
+                        Color(0xFFEAF0F7).copy(alpha = 0.84f)
+                    )
+                )
             }
-            Box(modifier = Modifier.fillMaxSize().background(scrimColor))
+            Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
+            if (isDark) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    colorScheme.primary.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                radius = 980f
+                            )
+                        )
+                )
+            }
         }
     }
 }

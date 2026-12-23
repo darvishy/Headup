@@ -88,48 +88,61 @@ fun GoogleMapsNavWidgetContent(
     var showSearchDialog by remember { mutableStateOf(false) }
     var destinationDraft by remember { mutableStateOf("") }
     val primaryColor = MaterialTheme.colorScheme.primary
-    val routeGreen = StatusConnected
+    val routeCyan = primaryColor
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A1422), Color(0xFF07101A))
+                    colors = listOf(Color(0xFF0A192B), Color(0xFF050D18))
                 )
             )
     ) {
-        // Dark OLED blueprint street map & glowing navigation route path
+        // Dark OLED blueprint street map & glowing cyan navigation route path matching showcase
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val gridColor = Color.White.copy(alpha = 0.06f)
+            val gridColor = primaryColor.copy(alpha = 0.08f)
+            val blockColor = Color(0xFF102438).copy(alpha = 0.38f)
+
+            // Subtle city block rectangles for authentic dark cockpit map texture
+            drawRect(blockColor, topLeft = Offset(w * 0.08f, h * 0.14f), size = androidx.compose.ui.geometry.Size(w * 0.22f, h * 0.18f))
+            drawRect(blockColor, topLeft = Offset(w * 0.38f, h * 0.22f), size = androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.22f))
+            drawRect(blockColor, topLeft = Offset(w * 0.66f, h * 0.50f), size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.20f))
 
             // Crisp angled subtle city street lines
-            drawLine(gridColor, Offset(w * 0.08f, 0f), Offset(w * 0.35f, h), strokeWidth = 1.5.dp.toPx())
-            drawLine(gridColor, Offset(w * 0.58f, 0f), Offset(w * 0.85f, h), strokeWidth = 1.5.dp.toPx())
-            drawLine(gridColor, Offset(0f, h * 0.30f), Offset(w, h * 0.16f), strokeWidth = 1.5.dp.toPx())
-            drawLine(gridColor, Offset(0f, h * 0.64f), Offset(w, h * 0.50f), strokeWidth = 1.5.dp.toPx())
+            drawLine(gridColor, Offset(w * 0.08f, 0f), Offset(w * 0.35f, h), strokeWidth = 1.6.dp.toPx())
+            drawLine(gridColor, Offset(w * 0.58f, 0f), Offset(w * 0.85f, h), strokeWidth = 1.6.dp.toPx())
+            drawLine(gridColor, Offset(0f, h * 0.30f), Offset(w, h * 0.16f), strokeWidth = 1.6.dp.toPx())
+            drawLine(gridColor, Offset(0f, h * 0.64f), Offset(w, h * 0.50f), strokeWidth = 1.6.dp.toPx())
             drawLine(gridColor, Offset(0f, h * 0.84f), Offset(w, h * 0.72f), strokeWidth = 1.2.dp.toPx())
 
-            // Active glowing navigation route curve
+            // Active glowing electric-cyan navigation route path
             val routePath = Path().apply {
-                moveTo(w * 0.22f, h * 0.76f)
-                cubicTo(w * 0.26f, h * 0.54f, w * 0.62f, h * 0.52f, w * 0.72f, h * 0.24f)
+                moveTo(w * 0.20f, h * 0.78f)
+                cubicTo(w * 0.25f, h * 0.54f, w * 0.62f, h * 0.52f, w * 0.74f, h * 0.22f)
             }
             drawPath(
                 path = routePath,
-                color = routeGreen.copy(alpha = 0.22f),
-                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+                color = routeCyan.copy(alpha = 0.20f),
+                style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
             )
             drawPath(
                 path = routePath,
-                color = routeGreen.copy(alpha = 0.88f),
-                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                color = routeCyan.copy(alpha = 0.42f),
+                style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
             )
-            // Start & destination dots
-            drawCircle(color = primaryColor, radius = 5.dp.toPx(), center = Offset(w * 0.22f, h * 0.76f))
-            drawCircle(color = Color(0xFFFF5252), radius = 5.dp.toPx(), center = Offset(w * 0.72f, h * 0.24f))
+            drawPath(
+                path = routePath,
+                color = routeCyan,
+                style = Stroke(width = 3.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Start & destination glowing dots
+            drawCircle(color = routeCyan.copy(alpha = 0.35f), radius = 10.dp.toPx(), center = Offset(w * 0.20f, h * 0.78f))
+            drawCircle(color = Color.White, radius = 4.5.dp.toPx(), center = Offset(w * 0.20f, h * 0.78f))
+            drawCircle(color = routeCyan.copy(alpha = 0.32f), radius = 10.dp.toPx(), center = Offset(w * 0.74f, h * 0.22f))
+            drawCircle(color = routeCyan, radius = 5.dp.toPx(), center = Offset(w * 0.74f, h * 0.22f))
         }
 
         Column(
@@ -152,13 +165,14 @@ fun GoogleMapsNavWidgetContent(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(routeGreen.copy(alpha = 0.2f)),
+                            .background(routeCyan.copy(alpha = 0.18f))
+                            .border(1.dp, routeCyan.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Navigation,
                             contentDescription = "گوگل مپ",
-                            tint = routeGreen,
+                            tint = routeCyan,
                             modifier = Modifier
                                 .size(16.dp)
                                 .graphicsLayer {
@@ -179,7 +193,7 @@ fun GoogleMapsNavWidgetContent(
                     Text(
                         text = JalaliDateConverter.cardinalDirectionFa(gps.headingDegrees),
                         style = MaterialTheme.typography.labelSmall,
-                        color = routeGreen,
+                        color = routeCyan,
                         maxLines = 1
                     )
                 }
@@ -189,8 +203,8 @@ fun GoogleMapsNavWidgetContent(
             Surface(
                 onClick = { showSearchDialog = true },
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF0E1B2B).copy(alpha = 0.88f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, routeGreen.copy(alpha = 0.35f)),
+                color = Color(0xFF0A192A).copy(alpha = 0.88f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, routeCyan.copy(alpha = 0.42f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("gmaps_search_button")
@@ -205,7 +219,7 @@ fun GoogleMapsNavWidgetContent(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = routeGreen,
+                        tint = routeCyan,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -488,8 +502,8 @@ fun FavoritesGridWidgetContent(
                             modifier = Modifier
                                 .size(iconSize)
                                 .clip(resolvedShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), resolvedShape),
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.80f))
+                                .border(1.1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), resolvedShape),
                             contentAlignment = Alignment.Center
                         ) {
                             if (bmp != null) {

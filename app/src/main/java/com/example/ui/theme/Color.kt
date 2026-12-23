@@ -2,14 +2,14 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian OLED dark cockpit surfaces
-val ObsidianBase = Color(0xFF060A12)
-val ObsidianSurface = Color(0xFF0E1522)
-val ObsidianSurfaceHigh = Color(0xFF162032)
-val ObsidianSurfaceHighest = Color(0xFF1E2B42)
-val ObsidianOutline = Color(0xFF283852)
-val ObsidianTextPrimary = Color(0xFFF3F7FC)
-val ObsidianTextSecondary = Color(0xFF9EB0C8)
+// Obsidian-Navy OLED frosted cockpit surfaces (matching showcase screenshots)
+val ObsidianBase = Color(0xFF03070F)
+val ObsidianSurface = Color(0xFF081320)
+val ObsidianSurfaceHigh = Color(0xFF0E1D30)
+val ObsidianSurfaceHighest = Color(0xFF162940)
+val ObsidianOutline = Color(0xFF1E3E54)
+val ObsidianTextPrimary = Color(0xFFF4F9FF)
+val ObsidianTextSecondary = Color(0xFF8CA8C0)
 
 // Daylight crisp monitor surfaces
 val DaylightBase = Color(0xFFEEF2F7)
@@ -20,10 +20,10 @@ val DaylightOutline = Color(0xFFC1CEDF)
 val DaylightTextPrimary = Color(0xFF0F172A)
 val DaylightTextSecondary = Color(0xFF475569)
 
-// Accent Palettes
-val CyanPrimaryDark = Color(0xFF00E5FF)
-val CyanSecondaryDark = Color(0xFF4DD0E1)
-val CyanContainerDark = Color(0xFF003B46)
+// Accent Palettes (electric ice-cyan primary matching showcase teaser)
+val CyanPrimaryDark = Color(0xFF2BF0FF)
+val CyanSecondaryDark = Color(0xFF00C2DC)
+val CyanContainerDark = Color(0xFF073240)
 val CyanPrimaryLight = Color(0xFF007C91)
 val CyanContainerLight = Color(0xFFC7F3FA)
 

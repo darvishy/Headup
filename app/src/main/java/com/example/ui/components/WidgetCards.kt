@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
@@ -67,20 +68,27 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -131,10 +139,19 @@ fun WidgetCardShell(
     heightOverride: Dp? = null,
     content: @Composable () -> Unit
 ) {
-    val borderColor = if (isEditMode) {
-        MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+    val borderBrush = if (isEditMode) {
+        Brush.linearGradient(
+            colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary)
+        )
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        Brush.linearGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.44f else 0.22f),
+                MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.34f else 0.45f),
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.12f)
+            )
+        )
     }
 
     Surface(
@@ -147,11 +164,23 @@ fun WidgetCardShell(
             )
             .testTag("widget_card_${widget.widgetType}_${widget.id}"),
         shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = glassAlpha.coerceIn(0.55f, 0.96f)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = glassAlpha.coerceIn(0.62f, 0.94f)),
         tonalElevation = if (isEditMode) 6.dp else 2.dp,
-        border = BorderStroke(if (isEditMode) 1.5.dp else 1.dp, borderColor)
+        shadowElevation = if (isDark) 10.dp else 2.dp,
+        border = BorderStroke(if (isEditMode) 1.6.dp else 1.1.dp, borderBrush)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.34f else 0.16f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        ) {
             content()
 
             if (isEditMode) {
@@ -282,6 +311,13 @@ fun ClockJalaliWidgetContent(
     onRefreshWeather: () -> Unit,
     isFullWidth: Boolean
 ) {
+    val context = LocalContext.current
+    val isBluetoothEnabled = remember(nowMillis / 10000L, context) {
+        runCatching {
+            val btManager = context.getSystemService(android.bluetooth.BluetoothManager::class.java)
+            btManager?.adapter?.isEnabled == true
+        }.getOrDefault(false)
+    }
     val calendar = remember(nowMillis / 1000L) {
         Calendar.getInstance().apply { timeInMillis = nowMillis }
     }
@@ -292,239 +328,373 @@ fun ClockJalaliWidgetContent(
     }
     val minute = calendar.get(Calendar.MINUTE)
     val second = calendar.get(Calendar.SECOND)
-    val amPm = if (hour24 < 12) "ق.ظ" else "ب.ظ"
+    val timeText = if (showSeconds) "%02d:%02d:%02d".format(hour, minute, second) else "%02d:%02d".format(hour, minute)
+
+    val ramUsedGb = telemetry.ramUsedMb / 1024f
+    val ramTotalGb = (telemetry.ramTotalMb / 1024f).coerceAtLeast(1f)
+    val ramUsedText = "%.1fGB".format(ramUsedGb)
+    val ramTotalText = if (ramTotalGb % 1f < 0.08f) "${ramTotalGb.roundToInt()}GB" else "%.1fGB".format(ramTotalGb)
+
+    val tempText = if (weather.status == com.example.data.WeatherStatus.READY && weather.temperatureC != null) {
+        "${weather.temperatureC.roundToInt()}°C"
+    } else {
+        "--°C"
+    }
+
+    val netShortLabel = when {
+        !telemetry.isConnected -> "OFF"
+        telemetry.networkLabel.contains("وای‌فای") -> "WiFi"
+        telemetry.networkLabel.contains("دیتا") -> "4G"
+        telemetry.networkLabel.contains("شبکه") -> "LAN"
+        else -> "ON"
+    }
+
+    val primary = MaterialTheme.colorScheme.primary
     val jalali = remember(calendar.get(Calendar.DAY_OF_YEAR), calendar.get(Calendar.YEAR)) {
         JalaliDateConverter.fromCalendar(calendar)
     }
-    val greeting = remember(hour24) { JalaliDateConverter.greetingForHour(hour24) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.linearGradient(
+                Brush.verticalGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        Color.Transparent
+                        Color(0xFF0E2033).copy(alpha = 0.50f),
+                        Color(0xFF06111D).copy(alpha = 0.62f)
                     )
                 )
             )
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
     ) {
         if (isFullWidth) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val isCompactBar = maxWidth < 740.dp
-                val weatherIconSize = if (isCompactBar) 38.dp else 46.dp
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val isNarrow = maxWidth < 520.dp
 
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Start side (Right in RTL): Crisp Clock + Jalali Date + Greeting
                     Row(
+                        modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (isCompactBar) 8.dp else 12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = "%02d:%02d".format(hour, minute),
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontSize = if (isCompactBar) 24.sp else 30.sp,
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (showSeconds) {
-                                Text(
-                                    text = ":%02d".format(second),
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(bottom = 3.dp, start = 2.dp)
-                                )
-                            }
-                        }
-
-                        if (!isCompactBar) {
-                            Box(
-                                modifier = Modifier
-                                    .height(28.dp)
-                                    .width(1.dp)
-                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.Center) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = greeting,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1
-                                )
-                                if (!use24Hour) {
-                                    Text(
-                                        text = amPm,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = if (isCompactBar) jalali.formattedShort else jalali.formattedLong,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    // CENTER: Live Weather with relatively large colorful condition icon
-                    WeatherCenterModule(
-                        weather = weather,
-                        onRefresh = onRefreshWeather,
-                        iconSize = weatherIconSize,
-                        compact = isCompactBar,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-
-                    // End side (Left in RTL): Merged Live System Telemetry + Boost Action
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (isCompactBar) 5.dp else 7.dp)
-                    ) {
-                        InlineStatPill(
-                            label = "رم",
-                            value = "${telemetry.ramUsedPercent}%",
-                            accent = MaterialTheme.colorScheme.primary
-                        )
-                        if (!isCompactBar) {
-                            InlineStatPill(
-                                label = "آزاد",
-                                value = "%.0fG".format(telemetry.storageFreeGb),
-                                accent = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-                        InlineStatPill(
-                            label = "باتری",
-                            value = "${telemetry.batteryPercent}%",
-                            accent = if (telemetry.isCharging) StatusConnected else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (!isCompactBar) {
-                            InlineStatPill(
-                                label = "شبکه",
-                                value = telemetry.networkLabel,
-                                accent = if (telemetry.isConnected) StatusConnected else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Surface(
-                            onClick = onBoost,
-                            enabled = !isBoosting,
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.testTag("boost_system_button")
+                        // Left zone: Clock + compact weather glyph + live °C (tap refreshes weather)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .combinedClickable(onClick = onRefreshWeather)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
                         ) {
+                            Text(
+                                text = timeText,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = if (isNarrow) 16.sp else 19.sp,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.4.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            MiniStatusWeatherIcon(
+                                weather = weather,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = tempText,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (isNarrow) 13.sp else 14.5.sp,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Normal
+                                ),
+                                color = Color.White.copy(alpha = 0.80f),
+                                maxLines = 1
+                            )
+                        }
+
+                        // Center zone: Clean real RAM usage (tap triggers memory boost/trim)
+                        if (!isNarrow) {
                             Row(
-                                modifier = Modifier.padding(horizontal = if (isCompactBar) 9.dp else 11.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .combinedClickable(
+                                        enabled = !isBoosting,
+                                        onClick = onBoost
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("boost_system_button")
                             ) {
                                 if (isBoosting) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(15.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = "بهینه‌سازی",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(17.dp)
+                                        modifier = Modifier.size(13.dp),
+                                        strokeWidth = 1.6.dp,
+                                        color = primary
                                     )
                                 }
                                 Text(
-                                    text = if (isBoosting) "..." else "بهینه",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = "RAM ",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 13.sp,
+                                        fontFamily = JetBrainsMonoFamily
+                                    ),
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = ramUsedText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 13.sp,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = " / $ramTotalText",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 13.sp,
+                                        fontFamily = JetBrainsMonoFamily
+                                    ),
+                                    color = Color.White.copy(alpha = 0.52f),
+                                    maxLines = 1
                                 )
                             }
+                        }
+
+                        // Right zone: Battery % + horizontal green cell + signal bars + network + Bluetooth
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${telemetry.batteryPercent}%",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontFamily = JetBrainsMonoFamily
+                                ),
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                            HorizontalBatteryGauge(
+                                percent = telemetry.batteryPercent,
+                                isCharging = telemetry.isCharging
+                            )
+                            Spacer(Modifier.width(1.dp))
+                            MiniSignalBars(isConnected = telemetry.isConnected)
+                            Text(
+                                text = netShortLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.5.sp,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = if (telemetry.isConnected) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.38f),
+                                maxLines = 1
+                            )
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.Bluetooth,
+                                contentDescription = if (isBluetoothEnabled) "بلوتوث روشن" else "بلوتوث خاموش",
+                                tint = if (isBluetoothEnabled) primary.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.48f),
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 }
             }
         } else {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
+            // Compact non-full-width fallback preserving clean clock + temp + RAM
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = greeting,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "رم ${telemetry.ramUsedPercent}% • باتری ${telemetry.batteryPercent}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = timeText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = Color.White
+                        )
+                        MiniStatusWeatherIcon(
+                            weather = weather,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = tempText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = jalali.formattedShort,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.60f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        HorizontalBatteryGauge(
+                            percent = telemetry.batteryPercent,
+                            isCharging = telemetry.isCharging
+                        )
+                    }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "%02d:%02d".format(hour, minute),
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 28.sp,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    WeatherCenterModule(
-                        weather = weather,
-                        onRefresh = onRefreshWeather,
-                        iconSize = 36.dp,
-                        compact = true
-                    )
-                }
-                Text(
-                    text = jalali.formattedLong,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStatusWeatherIcon(
+    weather: WeatherState,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val condition = weather.condition
+        val showSunOrMoon = condition != com.example.data.WeatherCondition.CLOUDY &&
+            condition != com.example.data.WeatherCondition.FOG &&
+            condition != com.example.data.WeatherCondition.RAIN &&
+            condition != com.example.data.WeatherCondition.SNOW
+        val showCloud = condition != com.example.data.WeatherCondition.CLEAR
+
+        if (showSunOrMoon) {
+            if (weather.isDay) {
+                drawCircle(
+                    color = Color(0xFFFFD54F),
+                    radius = w * 0.25f,
+                    center = Offset(if (showCloud) w * 0.64f else w * 0.50f, if (showCloud) h * 0.34f else h * 0.50f)
+                )
+            } else {
+                val mx = if (showCloud) w * 0.66f else w * 0.50f
+                val my = if (showCloud) h * 0.33f else h * 0.50f
+                drawCircle(
+                    color = Color(0xFFFFD54F),
+                    radius = w * 0.22f,
+                    center = Offset(mx, my)
+                )
+                drawCircle(
+                    color = Color(0xFF0A1826),
+                    radius = w * 0.17f,
+                    center = Offset(mx - w * 0.08f, my - h * 0.06f)
                 )
             }
+        }
+
+        if (showCloud) {
+            val cloudColor = Color(0xFFF1F5F9)
+            drawCircle(color = cloudColor, radius = w * 0.20f, center = Offset(w * 0.32f, h * 0.64f))
+            drawCircle(color = cloudColor, radius = w * 0.25f, center = Offset(w * 0.50f, h * 0.56f))
+            drawCircle(color = cloudColor, radius = w * 0.19f, center = Offset(w * 0.68f, h * 0.65f))
+            drawRoundRect(
+                color = cloudColor,
+                topLeft = Offset(w * 0.20f, h * 0.60f),
+                size = Size(w * 0.58f, h * 0.24f),
+                cornerRadius = CornerRadius(h * 0.12f, h * 0.12f)
+            )
+        }
+
+        if (condition == com.example.data.WeatherCondition.RAIN || condition == com.example.data.WeatherCondition.DRIZZLE) {
+            drawLine(
+                color = Color(0xFF4FC3F7),
+                start = Offset(w * 0.36f, h * 0.86f),
+                end = Offset(w * 0.31f, h * 0.98f),
+                strokeWidth = 1.6.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color(0xFF4FC3F7),
+                start = Offset(w * 0.58f, h * 0.86f),
+                end = Offset(w * 0.53f, h * 0.98f),
+                strokeWidth = 1.6.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun HorizontalBatteryGauge(
+    percent: Int,
+    isCharging: Boolean
+) {
+    val clamped = percent.coerceIn(0, 100)
+    val fillColor = when {
+        isCharging -> Color(0xFF39E58C)
+        clamped <= 15 -> Color(0xFFFF5252)
+        clamped <= 30 -> Color(0xFFFFB74D)
+        else -> Color(0xFF34D36A)
+    }
+    Canvas(modifier = Modifier.size(width = 24.dp, height = 12.dp)) {
+        val bodyW = size.width - 3.dp.toPx()
+        val bodyH = size.height
+        val strokeW = 1.2.dp.toPx()
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.62f),
+            topLeft = Offset(0f, 0f),
+            size = Size(bodyW, bodyH),
+            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+            style = Stroke(width = strokeW)
+        )
+        // Terminal nub on right end
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.58f),
+            topLeft = Offset(bodyW + 1.dp.toPx(), bodyH * 0.28f),
+            size = Size(2.dp.toPx(), bodyH * 0.44f),
+            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+        )
+        // Inner charge fill
+        val pad = 2.dp.toPx()
+        val maxFillW = (bodyW - pad * 2f).coerceAtLeast(1f)
+        val fillW = (maxFillW * (clamped / 100f)).coerceAtLeast(if (clamped > 0) 2.dp.toPx() else 0f)
+        if (fillW > 0f) {
+            drawRoundRect(
+                color = fillColor,
+                topLeft = Offset(pad, pad),
+                size = Size(fillW, bodyH - pad * 2f),
+                cornerRadius = CornerRadius(1.3.dp.toPx(), 1.3.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniSignalBars(isConnected: Boolean) {
+    Canvas(modifier = Modifier.size(width = 16.dp, height = 13.dp)) {
+        val bars = 4
+        val gap = 1.6.dp.toPx()
+        val barW = (size.width - gap * (bars - 1)) / bars
+        for (i in 0 until bars) {
+            val hFrac = 0.28f + i * 0.24f
+            val h = size.height * hFrac
+            val x = i * (barW + gap)
+            val y = size.height - h
+            val color = when {
+                !isConnected -> Color.White.copy(alpha = 0.22f)
+                i < 3 -> Color.White.copy(alpha = 0.85f)
+                else -> Color.White.copy(alpha = 0.35f)
+            }
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, y),
+                size = Size(barW, h),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            )
         }
     }
 }
@@ -577,7 +747,7 @@ fun SpeedometerWidgetContent(
     val zoneYellow = Color(0xFFFFD600)
     val zoneOrange = Color(0xFFFF6D00)
     val zoneRed = Color(0xFFFF1744)
-    val maxGaugeSpeed = 200f
+    val maxGaugeSpeed = 220f
 
     val activeSpeed = if (gps.status == GpsStatus.ACTIVE) gps.speedKmh.coerceAtLeast(0f) else 0f
     val smoothSpeed by animateFloatAsState(
@@ -1065,13 +1235,28 @@ fun SpeedometerWidgetContent(
         // Responsively scales for 1920x1080 landscape and 1080x1920 portrait Full HD monitors
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val gaugeWidth = (maxWidth * 0.46f).coerceIn(146.dp, 210.dp)
-                val gaugeHeight = (maxHeight * 0.44f).coerceIn(92.dp, 122.dp)
-                val gaugeTopPad = (maxHeight * 0.14f).coerceIn(28.dp, 46.dp)
-                val gaugeEndPad = (maxWidth * 0.04f).coerceIn(12.dp, 26.dp)
-                val speedFontSp = if (gaugeWidth < 168.dp) 28.sp else 36.sp
+                // Compact dial tucked in clear upper-right sky zone so it never overlaps the car
+                val dialSize = minOf(maxWidth * 0.30f, maxHeight * 0.45f).coerceIn(106.dp, 134.dp)
+                val gaugeTopPad = (maxHeight * 0.16f).coerceIn(44.dp, 50.dp)
+                val gaugeEndPad = (maxWidth * 0.03f).coerceIn(10.dp, 18.dp)
+                val speedFontSp = when {
+                    dialSize < 116.dp -> 22.sp
+                    dialSize < 126.dp -> 25.sp
+                    else -> 27.sp
+                }
 
-                // Physical TOP-LEFT automaker logo badge symmetrically opposite the top-right speedometer dial
+                // Pre-allocated paint for crisp 0..220 km/h scale labels inside Canvas
+                val scaleLabelPaint = remember {
+                    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        typeface = android.graphics.Typeface.create(
+                            android.graphics.Typeface.MONOSPACE,
+                            android.graphics.Typeface.BOLD
+                        )
+                    }
+                }
+
+                // Physical TOP-LEFT automaker logo badge symmetrically opposite the speedometer dial
                 CarBrandLogoBadge(
                     brand = selectedVehicle.brand,
                     modifier = Modifier
@@ -1083,123 +1268,320 @@ fun SpeedometerWidgetContent(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = gaugeTopPad, end = gaugeEndPad)
-                        .size(width = gaugeWidth, height = gaugeHeight),
+                        .size(dialSize),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeW = 10.dp.toPx()
-                        val arcDiameter = size.height * 1.44f
-                        val left = (size.width - arcDiameter) / 2f
-                        val top = 8.dp.toPx()
-                        val arcSize = Size(arcDiameter, arcDiameter)
-                        val startAngle = 190f
-                        val totalSweep = 160f
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val minDim = size.minDimension
+                        val labelR = minDim * 0.470f
+                        val outerR = minDim * 0.388f
+                        val mainR = minDim * 0.338f
+                        val innerR = minDim * 0.282f
 
-                        fun speedToAngle(speed: Float): Float =
-                            (speed / maxGaugeSpeed).coerceIn(0f, 1f) * totalSweep
+                        val startAngle = 128f
+                        val totalSweep = 284f
+                        val activeSweep = (totalSweep * animatedFraction).coerceAtLeast(0f)
 
-                        // Segmented zone track showing 0-110 (cyan), 110-120 (yellow), 120-140 (orange), 140-200 (red)
-                        val zoneSegments = listOf(
-                            Triple(0f, 110f, primaryColor.copy(alpha = 0.28f)),
-                            Triple(110f, 120f, zoneYellow.copy(alpha = 0.55f)),
-                            Triple(120f, 140f, zoneOrange.copy(alpha = 0.60f)),
-                            Triple(140f, 200f, zoneRed.copy(alpha = 0.65f))
-                        )
-                        zoneSegments.forEach { (fromSpd, toSpd, segColor) ->
+                        fun speedToAngleDeg(spd: Float): Float =
+                            startAngle + (spd / maxGaugeSpeed).coerceIn(0f, 1f) * totalSweep
+
+                        fun drawRingArc(
+                            radius: Float,
+                            start: Float,
+                            sweep: Float,
+                            color: Color,
+                            strokeWidth: Float,
+                            cap: StrokeCap = StrokeCap.Round
+                        ) {
                             drawArc(
-                                color = segColor,
-                                startAngle = startAngle + speedToAngle(fromSpd),
-                                sweepAngle = speedToAngle(toSpd) - speedToAngle(fromSpd),
-                                useCenter = false,
-                                topLeft = Offset(left, top),
-                                size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Butt)
-                            )
-                        }
-
-                        // Subtle soft glow behind whole active gauge when in warning/high speed zone
-                        if (activeSpeed >= 110f) {
-                            drawArc(
-                                color = gaugeAccent.copy(alpha = 0.26f),
-                                startAngle = startAngle,
-                                sweepAngle = totalSweep,
-                                useCenter = false,
-                                topLeft = Offset(left, top),
-                                size = arcSize,
-                                style = Stroke(width = strokeW + 8.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-
-                        // Whole active speed sweep adopting dynamic zone color
-                        val sweep = (totalSweep * animatedFraction).coerceAtLeast(if (gps.status == GpsStatus.ACTIVE) 4f else 0f)
-                        if (sweep > 0f) {
-                            drawArc(
-                                color = gaugeAccent,
-                                startAngle = startAngle,
+                                color = color,
+                                startAngle = start,
                                 sweepAngle = sweep,
                                 useCenter = false,
-                                topLeft = Offset(left, top),
-                                size = arcSize,
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                topLeft = Offset(center.x - radius, center.y - radius),
+                                size = Size(radius * 2f, radius * 2f),
+                                style = Stroke(width = strokeWidth, cap = cap)
                             )
                         }
 
-                        // Precision tick marks tinted to match whole-gauge color zone (or natural zone color when idle)
-                        val center = Offset(size.width / 2f, top + arcDiameter / 2f)
-                        val tickOuterR = arcDiameter / 2f - strokeW - 3.dp.toPx()
-                        val tickSpeeds = listOf(0f, 20f, 40f, 60f, 80f, 100f, 110f, 120f, 140f, 160f, 180f, 200f)
-                        tickSpeeds.forEach { spd ->
-                            val angleRad = ((startAngle + speedToAngle(spd)) * PI / 180.0)
-                            val isMajor = spd == 0f || spd == 110f || spd == 120f || spd == 140f || spd == 200f
-                            val innerLen = if (isMajor) 8.dp.toPx() else 4.5.dp.toPx()
+                        // Soft ambient glow disc inside the compact dial
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    gaugeAccent.copy(alpha = 0.09f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = outerR * 1.05f
+                            ),
+                            center = center,
+                            radius = outerR * 1.05f
+                        )
+
+                        // Dark subtle backing plate so numbers stay ultra-crisp over sky/horizon
+                        drawCircle(
+                            color = Color(0xFF06101B).copy(alpha = 0.52f),
+                            center = center,
+                            radius = minDim * 0.51f
+                        )
+
+                        // 0..220 km/h numeric scale & tick marks around outer perimeter
+                        val labelSizePx = (minDim * 0.060f).coerceIn(6.2.dp.toPx(), 8.2.dp.toPx())
+                        scaleLabelPaint.textSize = labelSizePx
+                        val fm = scaleLabelPaint.fontMetrics
+                        val verticalMidOffset = -(fm.ascent + fm.descent) / 2f
+
+                        for (spdInt in 0..220 step 10) {
+                            val spd = spdInt.toFloat()
+                            val isMajor = spdInt % 20 == 0
+                            val angleRad = speedToAngleDeg(spd) * PI / 180.0
+                            val tickOuter = outerR + (if (isMajor) 2.2.dp.toPx() else 1.2.dp.toPx())
+                            val tickInner = outerR - (if (isMajor) 2.2.dp.toPx() else 1.0.dp.toPx())
+                            val isReached = gps.status == GpsStatus.ACTIVE && spd <= activeSpeed
                             val tickColor = when {
-                                activeSpeed >= 110f -> gaugeAccent.copy(alpha = if (spd <= activeSpeed) 1f else 0.4f)
-                                spd >= 140f -> zoneRed
-                                spd >= 120f -> zoneOrange
-                                spd >= 110f -> zoneYellow
-                                spd <= activeSpeed -> primaryColor
-                                else -> Color.White.copy(alpha = 0.35f)
+                                isReached -> gaugeAccent
+                                spd >= 140f -> zoneRed.copy(alpha = 0.72f)
+                                spd >= 120f -> zoneOrange.copy(alpha = 0.68f)
+                                spd >= 110f -> zoneYellow.copy(alpha = 0.68f)
+                                else -> Color.White.copy(alpha = if (isMajor) 0.52f else 0.28f)
                             }
-                            val p1 = Offset(
-                                center.x + (tickOuterR * cos(angleRad)).toFloat(),
-                                center.y + (tickOuterR * sin(angleRad)).toFloat()
-                            )
-                            val p2 = Offset(
-                                center.x + ((tickOuterR - innerLen) * cos(angleRad)).toFloat(),
-                                center.y + ((tickOuterR - innerLen) * sin(angleRad)).toFloat()
-                            )
                             drawLine(
                                 color = tickColor,
-                                start = p1,
-                                end = p2,
-                                strokeWidth = if (isMajor) 2.2.dp.toPx() else 1.4.dp.toPx(),
+                                start = Offset(
+                                    center.x + (tickOuter * cos(angleRad)).toFloat(),
+                                    center.y + (tickOuter * sin(angleRad)).toFloat()
+                                ),
+                                end = Offset(
+                                    center.x + (tickInner * cos(angleRad)).toFloat(),
+                                    center.y + (tickInner * sin(angleRad)).toFloat()
+                                ),
+                                strokeWidth = if (isMajor) 1.3.dp.toPx() else 0.8.dp.toPx(),
                                 cap = StrokeCap.Round
                             )
+
+                            if (isMajor) {
+                                val lx = center.x + (labelR * cos(angleRad)).toFloat()
+                                val ly = center.y + (labelR * sin(angleRad)).toFloat() + verticalMidOffset
+                                val labelColor = when {
+                                    isReached -> gaugeAccent
+                                    spd >= 160f -> zoneRed.copy(alpha = 0.85f)
+                                    spd >= 140f -> zoneOrange.copy(alpha = 0.85f)
+                                    spd >= 120f -> zoneYellow.copy(alpha = 0.85f)
+                                    else -> Color.White.copy(alpha = 0.78f)
+                                }
+                                scaleLabelPaint.color = labelColor.toArgb()
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    spdInt.toString(),
+                                    lx,
+                                    ly,
+                                    scaleLabelPaint
+                                )
+                            }
                         }
+
+                        // 1) Outer precision ring
+                        drawRingArc(
+                            radius = outerR,
+                            start = startAngle,
+                            sweep = totalSweep,
+                            color = gaugeAccent.copy(alpha = 0.34f),
+                            strokeWidth = 1.2.dp.toPx()
+                        )
+                        if (activeSweep > 1f) {
+                            drawRingArc(
+                                radius = outerR,
+                                start = startAngle,
+                                sweep = activeSweep,
+                                color = gaugeAccent.copy(alpha = 0.75f),
+                                strokeWidth = 1.4.dp.toPx()
+                            )
+                        }
+
+                        // 2) Main bold glowing speed ring + wide bloom stroke
+                        val mainStroke = (minDim * 0.032f).coerceIn(3.2.dp.toPx(), 4.8.dp.toPx())
+                        drawRingArc(
+                            radius = mainR,
+                            start = startAngle,
+                            sweep = totalSweep,
+                            color = gaugeAccent.copy(alpha = 0.20f),
+                            strokeWidth = mainStroke
+                        )
+                        if (activeSweep > 0.5f) {
+                            drawRingArc(
+                                radius = mainR,
+                                start = startAngle,
+                                sweep = activeSweep,
+                                color = gaugeAccent.copy(alpha = 0.24f),
+                                strokeWidth = mainStroke + 5.dp.toPx()
+                            )
+                            drawRingArc(
+                                radius = mainR,
+                                start = startAngle,
+                                sweep = activeSweep,
+                                color = gaugeAccent,
+                                strokeWidth = mainStroke
+                            )
+                        }
+
+                        // Bright luminous tip orb along the main ring (marks current real speed)
+                        val orbAngleDeg = startAngle + activeSweep
+                        val orbAngleRad = orbAngleDeg * PI / 180.0
+                        val orbCenter = Offset(
+                            center.x + (mainR * cos(orbAngleRad)).toFloat(),
+                            center.y + (mainR * sin(orbAngleRad)).toFloat()
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    gaugeAccent.copy(alpha = 0.76f),
+                                    gaugeAccent.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                ),
+                                center = orbCenter,
+                                radius = 8.dp.toPx()
+                            ),
+                            radius = 8.dp.toPx(),
+                            center = orbCenter
+                        )
+                        drawCircle(
+                            color = gaugeAccent,
+                            radius = (mainStroke * 0.72f).coerceAtLeast(2.8.dp.toPx()),
+                            center = orbCenter
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = (mainStroke * 0.36f).coerceAtLeast(1.4.dp.toPx()),
+                            center = orbCenter
+                        )
+
+                        // 3) Inner precision ring + inward-pointing triangular pointer wedge
+                        drawRingArc(
+                            radius = innerR,
+                            start = startAngle,
+                            sweep = totalSweep,
+                            color = gaugeAccent.copy(alpha = 0.32f),
+                            strokeWidth = 1.1.dp.toPx()
+                        )
+                        if (activeSweep > 0.5f) {
+                            drawRingArc(
+                                radius = innerR,
+                                start = startAngle,
+                                sweep = activeSweep,
+                                color = gaugeAccent.copy(alpha = 0.62f),
+                                strokeWidth = 1.2.dp.toPx()
+                            )
+                        }
+
+                        val tipR = innerR - 5.5.dp.toPx()
+                        val baseR = innerR - 0.5.dp.toPx()
+                        val wedgeHalfAngle = 0.06
+                        val wedgePath = Path().apply {
+                            moveTo(
+                                center.x + (tipR * cos(orbAngleRad)).toFloat(),
+                                center.y + (tipR * sin(orbAngleRad)).toFloat()
+                            )
+                            lineTo(
+                                center.x + (baseR * cos(orbAngleRad - wedgeHalfAngle)).toFloat(),
+                                center.y + (baseR * sin(orbAngleRad - wedgeHalfAngle)).toFloat()
+                            )
+                            lineTo(
+                                center.x + (baseR * cos(orbAngleRad + wedgeHalfAngle)).toFloat(),
+                                center.y + (baseR * sin(orbAngleRad + wedgeHalfAngle)).toFloat()
+                            )
+                            close()
+                        }
+                        drawPath(path = wedgePath, color = gaugeAccent)
+
+                        // Compact bottom perspective highway road + cyan navigation arrow
+                        val roadTopY = center.y + innerR * 0.60f
+                        val roadBotY = center.y + outerR * 0.96f
+                        val roadTopHalfW = minDim * 0.044f
+                        val roadBotHalfW = minDim * 0.090f
+                        val roadPath = Path().apply {
+                            moveTo(center.x - roadTopHalfW, roadTopY)
+                            lineTo(center.x + roadTopHalfW, roadTopY)
+                            lineTo(center.x + roadBotHalfW, roadBotY)
+                            lineTo(center.x - roadBotHalfW, roadBotY)
+                            close()
+                        }
+                        drawPath(
+                            path = roadPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFFB5C7D9).copy(alpha = 0.68f),
+                                    Color(0xFF90A6BC).copy(alpha = 0.90f)
+                                ),
+                                startY = roadTopY,
+                                endY = roadBotY
+                            )
+                        )
+                        val dashCount = 3
+                        val scrollPhase = if (isMoving && !performanceMode) (roadOffset * 0.45f) % 1f else 0f
+                        for (i in 0 until dashCount) {
+                            val t0 = ((i.toFloat() + scrollPhase * 0.4f) / dashCount).coerceIn(0f, 0.92f)
+                            val t1 = (t0 + 0.19f).coerceAtMost(0.98f)
+                            val y0 = roadTopY + (roadBotY - roadTopY) * t0
+                            val y1 = roadTopY + (roadBotY - roadTopY) * t1
+                            val w0 = (0.8f + t0 * 0.9f).dp.toPx()
+                            val w1 = (0.8f + t1 * 0.9f).dp.toPx()
+                            val dashPath = Path().apply {
+                                moveTo(center.x - w0, y0)
+                                lineTo(center.x + w0, y0)
+                                lineTo(center.x + w1, y1)
+                                lineTo(center.x - w1, y1)
+                                close()
+                            }
+                            drawPath(path = dashPath, color = Color(0xFF0A1624).copy(alpha = 0.90f))
+                        }
+
+                        // Small glowing cyan navigation arrow beside the road
+                        val arrowCenterX = center.x - roadBotHalfW - minDim * 0.044f
+                        val arrowCenterY = roadTopY + (roadBotY - roadTopY) * 0.34f
+                        val arrowSize = minDim * 0.040f
+                        val navArrow = Path().apply {
+                            moveTo(arrowCenterX + arrowSize * 0.55f, arrowCenterY - arrowSize * 0.72f)
+                            lineTo(arrowCenterX - arrowSize * 0.70f, arrowCenterY + arrowSize * 0.05f)
+                            lineTo(arrowCenterX - arrowSize * 0.05f, arrowCenterY + arrowSize * 0.18f)
+                            lineTo(arrowCenterX + arrowSize * 0.15f, arrowCenterY + arrowSize * 0.80f)
+                            close()
+                        }
+                        drawPath(path = navArrow, color = gaugeAccent)
                     }
 
-                    // Digital Speed Readout inside the gauge — colors shift with the whole gauge
+                    // Crisp centered digital readout inside the compact circular dial
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(top = 18.dp)
+                        modifier = Modifier.padding(bottom = dialSize * 0.11f)
                     ) {
+                        Text(
+                            text = "سرعت",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 9.sp
+                            ),
+                            color = gaugeAccent.copy(alpha = 0.90f)
+                        )
                         Text(
                             text = if (gps.status == GpsStatus.ACTIVE) gps.speedKmh.roundToInt().toString() else "--",
                             style = MaterialTheme.typography.displayMedium.copy(
                                 fontSize = speedFontSp,
                                 fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = speedFontSp * 1.0f
                             ),
                             color = if (activeSpeed >= 110f) gaugeAccent else Color.White
                         )
                         Text(
-                            text = if (gps.status == GpsStatus.ACTIVE) {
-                                "km/h • حداکثر ${gps.maxSpeedKmh.roundToInt()}"
-                            } else {
-                                "km/h"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                            color = gaugeAccent
+                            text = "km/h",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 8.5.sp,
+                                lineHeight = 9.sp
+                            ),
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1
                         )
                     }
                 }
@@ -1290,6 +1672,7 @@ private fun HeadlightStatusPill(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MediaControlWidgetContent(
     telemetry: SystemTelemetry,
@@ -1300,116 +1683,183 @@ fun MediaControlWidgetContent(
     onToggleMute: () -> Unit,
     onOpenMusicApp: () -> Unit
 ) {
+    val context = LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(android.media.AudioManager::class.java)
+    }
+    var isMusicActive by remember {
+        mutableStateOf(runCatching { audioManager?.isMusicActive == true }.getOrDefault(false))
+    }
+    var wavePhase by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(audioManager) {
+        while (true) {
+            isMusicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+            kotlinx.coroutines.delay(750L)
+        }
+    }
+
+    LaunchedEffect(isMusicActive) {
+        if (!isMusicActive) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    wavePhase = (wavePhase + dt * 3.8f) % 1000f
+                }
+                lastNanos = nanos
+            }
+        }
+    }
+
+    val primary = MaterialTheme.colorScheme.primary
+    val baseProfile = remember {
+        floatArrayOf(
+            0.18f, 0.28f, 0.50f, 0.62f, 0.42f, 0.78f, 0.96f, 0.84f, 0.56f, 0.46f,
+            0.64f, 0.26f, 0.52f, 0.66f, 0.82f, 0.60f, 0.36f, 0.28f, 0.16f
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // Header row: minimal title + vertical equalizer button launching music player
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "کنترل رسانه",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-            }
+            Text(
+                text = "پخش موسیقی",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.4.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                maxLines = 1
+            )
             IconButton(
                 onClick = onOpenMusicApp,
                 modifier = Modifier.testTag("open_music_app_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MusicNote,
+                    imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = "باز کردن پخش‌کننده",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        // Tactile playback buttons (next/play/prev — RTL aware)
+        // Segmented LED spectrum equalizer bars matching the attached audio card 1:1
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+        ) {
+            val cols = baseProfile.size
+            val maxRows = 8
+            val colGap = 4.dp.toPx()
+            val rowGap = 2.2.dp.toPx()
+            val totalGapW = colGap * (cols - 1)
+            val barW = ((size.width - totalGapW) / cols).coerceAtLeast(3.dp.toPx())
+            val segH = ((size.height - rowGap * (maxRows - 1)) / maxRows).coerceAtLeast(2.dp.toPx())
+
+            for (c in 0 until cols) {
+                val baseH = baseProfile[c]
+                val dynamicMod = if (isMusicActive) {
+                    val pulse = 0.72f + 0.28f * sin(wavePhase + c * 0.65f)
+                    (baseH * pulse).coerceIn(0.14f, 1f)
+                } else {
+                    baseH
+                }
+                val activeRows = (dynamicMod * maxRows).roundToInt().coerceIn(1, maxRows)
+                val centerWeight = 1f - (kotlin.math.abs(c - (cols - 1) / 2f) / ((cols - 1) / 2f))
+                val x = c * (barW + colGap)
+
+                for (r in 0 until activeRows) {
+                    val y = size.height - (r + 1) * segH - r * rowGap
+                    val rowRatio = r.toFloat() / maxRows
+                    val brightness = (0.35f + centerWeight * 0.45f) * (1f - rowRatio * 0.55f)
+                    val segColor = if (rowRatio < 0.45f && centerWeight > 0.25f) {
+                        primary.copy(alpha = (0.55f + brightness * 0.45f).coerceIn(0.28f, 0.96f))
+                    } else {
+                        Color(0xFF7CA4B8).copy(alpha = (0.28f + brightness * 0.52f).coerceIn(0.18f, 0.72f))
+                    }
+                    drawRoundRect(
+                        color = segColor,
+                        topLeft = Offset(x, y),
+                        size = Size(barW, segH),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    )
+                }
+            }
+        }
+
+        // Track/audio status + rounded square album artwork tile
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            IconButton(
-                onClick = onPrevious,
-                modifier = Modifier.testTag("media_prev_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "آهنگ قبلی",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(26.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (telemetry.isMuted) "صدای سیستم قطع است" else "کنترل صوتی خودرو",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (isMusicActive) "در حال پخش" else "آماده پخش",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Surface(
-                onClick = onPlayPause,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("media_play_pause_button")
+                onClick = onOpenMusicApp,
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, primary.copy(alpha = 0.42f)),
+                modifier = Modifier.size(56.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF1F384A),
+                                    Color(0xFF0A1420),
+                                    Color(0xFF172F40)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "پخش یا توقف",
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = "پخش‌کننده موسیقی",
+                        tint = if (isMusicActive) primary else Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
-            IconButton(
-                onClick = onNext,
-                modifier = Modifier.testTag("media_next_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "آهنگ بعدی",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
         }
 
-        // Live AudioManager volume slider with percentage badge
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "بلندی صدا",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${telemetry.volumePercent}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+        // Slim electric-cyan live AudioManager volume bar matching the screenshot's sleek timeline row
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 IconButton(
                     onClick = onToggleMute,
@@ -1418,20 +1868,107 @@ fun MediaControlWidgetContent(
                     Icon(
                         imageVector = if (telemetry.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                         contentDescription = "قطع یا وصل صدا",
-                        tint = if (telemetry.isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (telemetry.isMuted) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Slider(
-                    value = telemetry.volumePercent.toFloat(),
+                    value = telemetry.volumePercent.toFloat().coerceIn(0f, 100f),
                     onValueChange = { onVolumeChange(it.roundToInt()) },
                     valueRange = 0f..100f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier.weight(1f)
+                    thumb = {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(primary)
+                        )
+                    },
+                    track = { sliderState ->
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            colors = SliderDefaults.colors(
+                                activeTrackColor = primary,
+                                inactiveTrackColor = Color(0xFF6B7F8F).copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier.height(3.5.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp)
                 )
+                Text(
+                    text = "${telemetry.volumePercent}%",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.width(34.dp),
+                    maxLines = 1
+                )
+            }
+        }
+
+        // Centered circular slate-cyan transport controls (physical LTR: Prev | Play/Pause | Next)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onPrevious,
+                    modifier = Modifier.testTag("media_prev_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "آهنگ قبلی",
+                        tint = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Surface(
+                    onClick = onPlayPause,
+                    shape = CircleShape,
+                    color = Color(0xFF214E5D).copy(alpha = 0.88f),
+                    border = BorderStroke(1.2.dp, primary.copy(alpha = if (isMusicActive) 0.78f else 0.42f)),
+                    modifier = Modifier
+                        .size(54.dp)
+                        .drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primary.copy(alpha = if (isMusicActive) 0.34f else 0.16f),
+                                        Color.Transparent
+                                    ),
+                                    radius = size.maxDimension * 0.72f
+                                )
+                            )
+                        }
+                        .testTag("media_play_pause_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isMusicActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "پخش یا توقف",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.testTag("media_next_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "آهنگ بعدی",
+                        tint = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
     }

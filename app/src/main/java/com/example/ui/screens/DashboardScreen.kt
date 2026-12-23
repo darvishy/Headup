@@ -197,21 +197,21 @@ fun DashboardScreen(
                 val totalColumns = if (isLandscapeWide) 12 else 2
                 val availableHeight = (maxHeight - 28.dp).coerceAtLeast(300.dp)
 
-                // Slim merged Clock & System Status bar — freed vertical space transferred directly to the 3 widgets above it
+                // Slim cockpit Clock & System Status strip — matches showcase proportions and maximizes hero widget row height
                 val largeRowHeight = if (isLandscapeWide) {
-                    (availableHeight * 0.67f).coerceIn(260.dp, 440.dp)
+                    (availableHeight * 0.72f).coerceIn(280.dp, 460.dp)
                 } else {
-                    (availableHeight * 0.42f).coerceIn(250.dp, 340.dp)
+                    (availableHeight * 0.44f).coerceIn(250.dp, 350.dp)
                 }
                 val mediumRowHeight = if (isLandscapeWide) {
-                    (availableHeight * 0.15f).coerceIn(74.dp, 92.dp)
+                    (availableHeight * 0.095f).coerceIn(44.dp, 52.dp)
                 } else {
-                    (availableHeight * 0.15f).coerceIn(96.dp, 122.dp)
+                    (availableHeight * 0.11f).coerceIn(50.dp, 62.dp)
                 }
                 val compactRowHeight = if (isLandscapeWide) {
-                    (availableHeight * 0.18f).coerceIn(84.dp, 112.dp)
+                    (availableHeight * 0.16f).coerceIn(78.dp, 104.dp)
                 } else {
-                    (availableHeight * 0.15f).coerceIn(106.dp, 130.dp)
+                    (availableHeight * 0.14f).coerceIn(96.dp, 120.dp)
                 }
 
                 LazyVerticalGrid(

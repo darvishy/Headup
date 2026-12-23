@@ -39,7 +39,7 @@ data class LauncherSettingsEntity(
     val performanceMode: Boolean = false,
     val use24HourClock: Boolean = true,
     val showSeconds: Boolean = false,
-    val drawerColumns: Int = 4,
+    val drawerColumns: Int = 6,
     val glassOpacityPercent: Int = 78,
     val orientationMode: String = OrientationMode.LANDSCAPE.name,
     val headlightMode: String = HeadlightMode.AUTO.name,

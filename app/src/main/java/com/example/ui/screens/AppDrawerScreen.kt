@@ -5,7 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,17 +16,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
@@ -36,15 +42,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +57,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -99,106 +110,68 @@ fun AppDrawerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // Search bar + Sort/Refresh
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = glassAlpha.coerceIn(0.68f, 0.96f)),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = {
-                        Text(
-                            text = "جستجوی سریع برنامه...",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "پاک کردن جستجو"
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("app_search_input")
-                )
-                IconButton(
-                    onClick = onToggleSort,
-                    modifier = Modifier.testTag("app_sort_button")
+        // Single-row sleek pill search bar + glowing cyan filter chips matching the showcase drawer
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isWide = maxWidth >= 560.dp
+
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SortByAlpha,
-                        contentDescription = activeSort.labelFa,
-                        tint = if (activeSort == AppSort.MOST_USED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    FrostedPillSearchBar(
+                        searchQuery = searchQuery,
+                        glassAlpha = glassAlpha,
+                        onSearchChange = onSearchChange,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterPillsRow(
+                        activeFilter = activeFilter,
+                        onSelectFilter = onSelectFilter
+                    )
+                    DrawerUtilityButtons(
+                        activeSort = activeSort,
+                        onToggleSort = onToggleSort,
+                        onRefreshApps = onRefreshApps
                     )
                 }
-                IconButton(
-                    onClick = onRefreshApps,
-                    modifier = Modifier.testTag("app_refresh_button")
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "به‌روزرسانی لیست برنامه‌ها",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FrostedPillSearchBar(
+                            searchQuery = searchQuery,
+                            glassAlpha = glassAlpha,
+                            onSearchChange = onSearchChange,
+                            modifier = Modifier.weight(1f)
+                        )
+                        DrawerUtilityButtons(
+                            activeSort = activeSort,
+                            onToggleSort = onToggleSort,
+                            onRefreshApps = onRefreshApps
+                        )
+                    }
+                    FilterPillsRow(
+                        activeFilter = activeFilter,
+                        onSelectFilter = onSelectFilter,
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-
-        // Filter Chips
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppFilter.entries.forEach { filter ->
-                FilterChip(
-                    selected = activeFilter == filter,
-                    onClick = { onSelectFilter(filter) },
-                    label = { Text(filter.labelFa, style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.testTag("app_filter_${filter.name.lowercase()}")
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "${apps.size} برنامه",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
 
         when {
             isLoading -> {
@@ -208,15 +181,17 @@ fun AppDrawerScreen(
             }
             apps.isEmpty() -> {
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             imageVector = Icons.Rounded.Apps,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(44.dp)
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            modifier = Modifier.size(48.dp)
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
@@ -238,9 +213,12 @@ fun AppDrawerScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(safeColumns),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
-                    horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 6) 7.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (safeColumns >= 6) 8.dp else 12.dp)
+                    contentPadding = PaddingValues(
+                        top = 6.dp,
+                        bottom = bottomContentPadding + 8.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(if (safeColumns >= 6) 8.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (safeColumns >= 6) 10.dp else 18.dp)
                 ) {
                     items(apps, key = { it.uniqueKey }) { app ->
                         AppDrawerItemCard(
@@ -312,8 +290,195 @@ fun AppDrawerScreen(
 }
 
 @Composable
+private fun FrostedPillSearchBar(
+    searchQuery: String,
+    glassAlpha: Float,
+    onSearchChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+    val borderBrush = Brush.horizontalGradient(
+        colors = listOf(
+            if (isDark) Color(0xFF9BB4C8).copy(alpha = 0.52f) else primary.copy(alpha = 0.35f),
+            primary.copy(alpha = if (isDark) 0.32f else 0.20f),
+            if (isDark) Color(0xFF9BB4C8).copy(alpha = 0.45f) else primary.copy(alpha = 0.28f)
+        )
+    )
+    val fillColor = if (isDark) {
+        Color(0xFF1A2C3E).copy(alpha = (glassAlpha * 0.72f).coerceIn(0.48f, 0.78f))
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = fillColor,
+        border = BorderStroke(1.dp, borderBrush),
+        modifier = modifier.heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "جستجوی برنامه‌ها...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app_search_input")
+                )
+            }
+
+            if (searchQuery.isNotEmpty()) {
+                IconButton(onClick = { onSearchChange("") }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "پاک کردن جستجو",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "جستجو",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPillsRow(
+    activeFilter: AppFilter,
+    onSelectFilter: (AppFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppFilter.entries.forEach { filter ->
+            val isSelected = activeFilter == filter
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
+                    .clickable { onSelectFilter(filter) }
+                    .testTag("app_filter_${filter.name.lowercase()}"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isSelected) {
+                        primary.copy(alpha = if (isDark) 0.24f else 0.16f)
+                    } else {
+                        if (isDark) Color(0xFF152536).copy(alpha = 0.62f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                    },
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) {
+                            primary
+                        } else {
+                            if (isDark) Color(0xFF8FA9BF).copy(alpha = 0.42f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        }
+                    ),
+                    modifier = Modifier.drawBehind {
+                        if (isSelected && isDark) {
+                            drawRoundRect(
+                                color = primary.copy(alpha = 0.20f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f)
+                            )
+                        }
+                    }
+                ) {
+                    Text(
+                        text = filter.labelFa,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerUtilityButtons(
+    activeSort: AppSort,
+    onToggleSort: () -> Unit,
+    onRefreshApps: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            onClick = onToggleSort,
+            modifier = Modifier.testTag("app_sort_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SortByAlpha,
+                contentDescription = activeSort.labelFa,
+                tint = if (activeSort == AppSort.MOST_USED) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                },
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onRefreshApps,
+            modifier = Modifier.testTag("app_refresh_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "به‌روزرسانی لیست برنامه‌ها",
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun AppMenuActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit
 ) {
@@ -356,82 +521,129 @@ private fun AppDrawerItemCard(
 ) {
     val bmp = remember(app.icon) { app.icon?.asImageBitmap() }
     val resolvedShape = remember(iconShape) { iconShape.toShape() }
-    val verticalPad = (iconSizeDp * 0.16f).coerceIn(6f, 16f).dp
-    val labelGap = (iconSizeDp * 0.12f).coerceIn(4f, 10f).dp
-    val labelFontSize = (iconSizeDp * 0.21f).coerceIn(10f, 14f).sp
+    val labelGap = (iconSizeDp * 0.14f).coerceIn(6f, 12f).dp
+    val labelFontSize = (iconSizeDp * 0.22f).coerceIn(11f, 14.5f).sp
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = (glassAlpha * 0.88f).coerceIn(0.45f, 0.92f)),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (app.isPinned) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-            }
-        ),
+    val primary = MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
+
+    val tileBorderBrush = Brush.verticalGradient(
+        colors = listOf(
+            if (app.isPinned) primary.copy(alpha = 0.92f) else primary.copy(alpha = if (isDark) 0.70f else 0.45f),
+            if (app.isPinned) primary.copy(alpha = 0.75f) else primary.copy(alpha = if (isDark) 0.42f else 0.25f),
+            if (app.isPinned) primary.copy(alpha = 0.88f) else primary.copy(alpha = if (isDark) 0.62f else 0.38f)
+        )
+    )
+    val tilePlateBrush = Brush.verticalGradient(
+        colors = listOf(
+            if (isDark) Color(0xFF2D485F).copy(alpha = (glassAlpha * 0.82f).coerceIn(0.55f, 0.85f))
+            else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+            if (isDark) Color(0xFF162839).copy(alpha = (glassAlpha * 0.86f).coerceIn(0.60f, 0.88f))
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.86f)
+        )
+    )
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
+            .padding(vertical = 4.dp)
             .testTag("drawer_app_${app.packageName}")
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val clampedIconSize = iconSizeDp.dp.coerceIn(
-                minimumValue = 28.dp,
-                maximumValue = (maxWidth - 12.dp).coerceAtLeast(28.dp)
+            // Scale cleanly and visibly across the entire 32..88dp slider range while yielding bold cockpit tiles
+            val targetSize = (iconSizeDp * 1.18f).dp
+            val clampedIconSize = targetSize.coerceIn(
+                minimumValue = 30.dp,
+                maximumValue = (maxWidth - 10.dp).coerceAtLeast(30.dp)
             )
-            if (app.isPinned || app.isFavorite) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (app.isPinned) MaterialTheme.colorScheme.primary else StatusWarning)
-                )
-            }
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = verticalPad),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(clampedIconSize)
-                        .clip(resolvedShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), resolvedShape),
+                    modifier = Modifier.size(clampedIconSize),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = app.label,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = app.label.take(1),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.primary
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                if (isDark) {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                primary.copy(alpha = if (app.isPinned) 0.30f else 0.16f),
+                                                Color.Transparent
+                                            ),
+                                            radius = size.maxDimension * 0.72f
+                                        )
+                                    )
+                                }
+                            }
+                            .clip(resolvedShape)
+                            .background(tilePlateBrush)
+                            .border(
+                                width = if (app.isPinned) 1.7.dp else 1.25.dp,
+                                brush = tileBorderBrush,
+                                shape = resolvedShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = app.label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = app.label.take(1),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = primary
+                            )
+                        }
+                    }
+
+                    if (app.isPinned || app.isFavorite) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(if (app.isPinned) primary else StatusWarning)
+                                .border(1.dp, Color(0xFF06101B), CircleShape)
                         )
                     }
                 }
                 Spacer(Modifier.height(labelGap))
                 Text(
                     text = app.label,
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = labelFontSize),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = labelFontSize,
+                        fontWeight = FontWeight.Medium,
+                        shadow = if (isDark) {
+                            Shadow(
+                                color = Color.Black.copy(alpha = 0.80f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 4f
+                            )
+                        } else {
+                            null
+                        }
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }
