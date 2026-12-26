@@ -6,9 +6,13 @@
 
 لانچر مدرن، سریع و تمام‌فارسی (RTL) ویژه **مانیتورهای اندرویدی خودرو**، طراحی‌شده با **Kotlin**، **Jetpack Compose**، **Material 3** و **Room**.
 
-## تیزر ویدیویی
+## تیزرهای ویدیویی (یوتوب و ریلز اینستاگرام)
 
-- [مشاهده / دانلود تیزر ویدیویی (1080p MP4)](docs/media/shetab_launcher_teaser.mp4)
+| نسخه یوتوب (افقی 16:9 — 1080p) | نسخه ریلز اینستاگرام / شورتس (عمودی 9:16 — 1080×1920) |
+| :---: | :---: |
+| ![کاور تیزر یوتوب شتاب لانچر](docs/media/shetab_launcher_youtube_thumb.jpg) | ![کاور ریلز اینستاگرام شتاب لانچر](docs/media/shetab_launcher_reels_cover.jpg) |
+| [دانلود / مشاهده ویدیوی یوتوب (35 ثانیه — MP4)](docs/media/shetab_launcher_youtube_16x9.mp4) | [دانلود / مشاهده ریلز اینستاگرام (27 ثانیه — MP4)](docs/media/shetab_launcher_reels_9x16.mp4) |
+| [زیرنویس فارسی یوتوب (SRT)](docs/media/youtube_subtitles_fa.srt) | [زیرنویس فارسی ریلز (SRT)](docs/media/reels_subtitles_fa.srt) |
 
 ## تصاویر بخش‌های مختلف
 
@@ -33,6 +37,7 @@
 
 ## مشخصات فنی
 
+- **شناسه پکیج:** `com.shetablauncher.hufez`
 - **زبان و فریم‌ورک:** Kotlin + Jetpack Compose + Material Design 3
 - **معماری:** MVVM + StateFlow + Coroutines
 - **ذخیره‌سازی محلی:** Room Database + SharedPreferences
@@ -52,8 +57,12 @@
 - `02_dashboard.jpg` — نمای داشبورد و سرعت‌سنج
 - `03_app_drawer.jpg` — نمای لیست برنامه‌ها
 - `04_settings_customization.jpg` — نمای تنظیمات خودرو، شکل، اندازه و آیکن پک
-- `shetab_launcher_teaser.mp4` — تیزر ویدیویی ۱۰۸۰p با ترنزیشن سینمایی و موسیقی متن
-- `teaser_subtitles_fa.srt` — زیرنویس فارسی هماهنگ با تیزر ویدیویی
+- `shetab_launcher_youtube_16x9.mp4` — تیزر جامع یوتوب (۱۹۲۰×۱۰۸۰، ۳۵ ثانیه، H.264 + AAC با موسیقی متن)
+- `shetab_launcher_youtube_thumb.jpg` — کاور / تامبنیل اختصاصی یوتوب
+- `youtube_subtitles_fa.srt` — زیرنویس فارسی هماهنگ با نسخه یوتوب
+- `shetab_launcher_reels_9x16.mp4` — تیزر عمودی ریلز اینستاگرام و شورتس (۱۰۸۰×۱۹۲۰، ۲۷ ثانیه، H.264 + AAC)
+- `shetab_launcher_reels_cover.jpg` — کاور اختصاصی ریلز اینستاگرام
+- `reels_subtitles_fa.srt` — زیرنویس فارسی هماهنگ با نسخه ریلز
 
 ## توسعه‌دهنده
 
